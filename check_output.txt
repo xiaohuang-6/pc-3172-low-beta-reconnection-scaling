@@ -17,7 +17,9 @@ strata_ppc32_summary:
   c=7 Lx=32 beta=0.030 t=210.00 dEb=-0.000958 dEtot=+0.000071(7.46%) dKi/b=0.645 dKe/b=0.413 MaxwR2=(0.99962,0.99981) MaxwChi2dof=(3.77,11.25) p=(8.33+/-0.20,7.62+/-0.07)
 Ly16_t200_MaxwR2: h>=1e-6=[0.99705,0.99989] h>=1e-5=[0.99854,0.99993]
 c3_fixbx_p16_vs_arch_ppc16: fix_dflux=0.021382 arch_mean=0.019447 arch_sd=0.002250 z=+0.86 arch_ge_fix=7/32 abs_dEb_ratio=5.17x
-tamper_tests=14/14
+dphi_par_Te_nom_c0_ppc32_64_128: final=(345.32,258.46,255.39) drop=1.35x 2ndhalf=(294.59,227.50,176.66) drop=1.67x inv_ppc_req=4.00x Te_mid/Te_nom=11.92x c3_fixbx_p16_final=1385.81(no_ppc_scan)
+c3_pert_mode1_weakening: amp=4.60x By=0.092->0.020 flux0=0.11187->0.02432 seed_E=2.590e-04->1.224e-05(21.16x) seed_diff=2.468e-04 delta_abs_dEb=7.982e-04 frac=30.9%
+tamper_tests=16/16
   TAMPER bad_data_manifest_sha256: REJECTED
   TAMPER shard_failed_nonzero: REJECTED
   TAMPER truncated_run_complete_false: REJECTED
@@ -32,3 +34,5 @@ tamper_tests=14/14
   TAMPER control_c1_fixbx_dEb_tamper: REJECTED
   TAMPER summary_maxw_chi2_tamper: REJECTED
   TAMPER summary_c3_flux_zscore_tamper: REJECTED
+  TAMPER summary_dphi_par_drop_tamper: REJECTED
+  TAMPER summary_c3_seed_energy_frac_tamper: REJECTED

@@ -719,6 +719,128 @@ def compute_c3_flux_comparison(by_c, controls):
     }
 
 
+def compute_dphi_par_ppc_check(controls, geom):
+    te_nom = geom["lobe_midplane_betas"]["0.006"]["Te_nom"]
+    te_mid = geom["lobe_midplane_betas"]["0.006"]["Te_mid"]
+    scan = {}
+    for name in ("check_c0", "c0_orig_p64", "c0_orig_p128"):
+        d = controls[name]
+        ser = d["series"]
+        t_end = ser[-1]["t"]
+        sh = [s for s in ser if s["t"] >= 0.5 * t_end]
+        sh_dphi = statistics.mean(s["dphi_par_max"] for s in sh)
+        sh_rms_epar = statistics.mean(s["rms_Epar"] for s in sh)
+        sf = ser[-1]
+        sp_e = sf["species"][1]
+        scan[name] = {
+            "ppc": d["cfg"]["ppc"],
+            "t_end": t_end,
+            "dphi_par_max_final": sf["dphi_par_max"],
+            "ratio_to_Te_nom_final": sf["dphi_par_max"] / te_nom,
+            "ratio_to_Te_mid_final": sf["dphi_par_max"] / te_mid,
+            "n_second_half": len(sh),
+            "dphi_par_max_second_half_mean": sh_dphi,
+            "ratio_to_Te_nom_second_half_mean": sh_dphi / te_nom,
+            "ratio_to_Te_mid_second_half_mean": sh_dphi / te_mid,
+            "work_epar_e": sp_e["work_epar"],
+            "epar_e_frac": sp_e["work_epar"] / sp_e["work_exact"],
+            "rms_Epar_second_half_mean": sh_rms_epar,
+        }
+    c3f = controls["c3_fixbx_p16"]
+    c3_ser = c3f["series"]
+    c3_sh = [s for s in c3_ser if s["t"] >= 0.5 * c3_ser[-1]["t"]]
+    c3_sh_dphi = statistics.mean(s["dphi_par_max"] for s in c3_sh)
+    return {
+        "te_nom_b006": te_nom,
+        "te_mid_b006": te_mid,
+        "te_mid_over_te_nom": geom["lobe_midplane_betas"]["0.006"]["Te_mid_ratio"],
+        "definition": (
+            "max over y grid rows j of peak-to-trough range of -sum_i E_par(i,j)*dx "
+            "(summed along x grid rows, not along field lines), normalized by nominal Te_nom"
+        ),
+        "c0_orig_ppc_scan": scan,
+        "drop_32_to_128_final": scan["check_c0"]["ratio_to_Te_nom_final"] / scan["c0_orig_p128"]["ratio_to_Te_nom_final"],
+        "drop_32_to_128_second_half": (
+            scan["check_c0"]["ratio_to_Te_nom_second_half_mean"]
+            / scan["c0_orig_p128"]["ratio_to_Te_nom_second_half_mean"]
+        ),
+        "expected_drop_inv_ppc": 4.0,
+        "expected_drop_inv_sqrt_ppc": 2.0,
+        "work_epar_drop_32_to_128": scan["check_c0"]["work_epar_e"] / scan["c0_orig_p128"]["work_epar_e"],
+        "rms_epar_2ndhalf_drop_32_to_128": (
+            scan["check_c0"]["rms_Epar_second_half_mean"] / scan["c0_orig_p128"]["rms_Epar_second_half_mean"]
+        ),
+        "c3_fixbx_p16_upper": {
+            "ppc": c3f["cfg"]["ppc"],
+            "t_end": c3_ser[-1]["t"],
+            "dphi_par_max_final": c3_ser[-1]["dphi_par_max"],
+            "ratio_to_Te_nom_final": c3_ser[-1]["dphi_par_max"] / te_nom,
+            "ratio_to_Te_mid_final": c3_ser[-1]["dphi_par_max"] / te_mid,
+            "ratio_to_Te_nom_second_half_mean": c3_sh_dphi / te_nom,
+            "ratio_to_Te_mid_second_half_mean": c3_sh_dphi / te_mid,
+            "has_ppc_scan": False,
+        },
+    }
+
+
+def compute_seed_weakening(by_c, controls, geom):
+    B0 = geom["B0"]
+    Ly = geom["Ly"]
+    pert = 0.08
+    e_orig, e_fix = 1.15, 1.0
+    ky = 2.0 * math.pi / Ly
+
+    def pair_entry(lx, arch_cases, ctrl, compare_t67=False):
+        kx = 2.0 * math.pi / lx
+        px_o, py_o = pert * e_orig * (ky / kx), pert * e_orig
+        px_f, py_f = pert * e_fix, pert * e_fix * (kx / ky)
+        e_o = 0.5 * B0 ** 2 * 0.25 * (px_o ** 2 + py_o ** 2)
+        e_f = 0.5 * B0 ** 2 * 0.25 * (px_f ** 2 + py_f ** 2)
+        fl0_o = statistics.mean(x["series"][0]["flux_range"] for x in arch_cases)
+        fl0_f = ctrl["series"][0]["flux_range"]
+        dEb_o = statistics.mean(x["series"][-1]["Eb"] - x["series"][0]["Eb"] for x in arch_cases)
+        dEb_f = ctrl["series"][-1]["Eb"] - ctrl["series"][0]["Eb"]
+        delta_abs = abs(dEb_o) - abs(dEb_f)
+        out = {
+            "Lx": lx,
+            "orig_Bx_pert_over_B0": px_o,
+            "fix_Bx_pert_over_B0": px_f,
+            "orig_By_pert_over_B0": py_o,
+            "fix_By_pert_over_B0": py_f,
+            "amplitude_factor": px_o / px_f,
+            "orig_flux_range_0": fl0_o,
+            "fix_flux_range_0": fl0_f,
+            "flux_range_0_factor": fl0_o / fl0_f,
+            "orig_dEb_pert": e_o,
+            "fix_dEb_pert": e_f,
+            "seed_energy_factor": e_o / e_f,
+            "seed_energy_diff": e_o - e_f,
+            "archive_dEb_mean": dEb_o,
+            "fix_dEb": dEb_f,
+            "delta_abs_dEb": delta_abs,
+            "abs_dEb_ratio": abs(dEb_o) / abs(dEb_f),
+            "seed_diff_over_delta_abs_dEb": (e_o - e_f) / delta_abs,
+        }
+        if compare_t67:
+            k_a = min(range(len(arch_cases[0]["series"])), key=lambda i: abs(arch_cases[0]["series"][i]["t"] - 66.68))
+            k_f = min(range(len(ctrl["series"])), key=lambda i: abs(ctrl["series"][i]["t"] - 66.68))
+            dEb_o67 = statistics.mean(x["series"][k_a]["Eb"] - x["series"][0]["Eb"] for x in arch_cases)
+            dEb_f67 = ctrl["series"][k_f]["Eb"] - ctrl["series"][0]["Eb"]
+            delta_67 = abs(dEb_o67) - abs(dEb_f67)
+            out["t67_archive_dEb_mean"] = dEb_o67
+            out["t67_fix_dEb"] = dEb_f67
+            out["t67_delta_abs_dEb"] = delta_67
+            out["t67_seed_diff_over_delta_abs_dEb"] = (e_o - e_f) / delta_67
+        return out
+
+    c3_16 = [x for x in by_c[3] if x["ppc"] == 16]
+    c1_32 = [x for x in by_c[1] if x["ppc"] == 32]
+    return {
+        "Lx32_c3_fixbx_p16": pair_entry(32.0, c3_16, controls["c3_fixbx_p16"], compare_t67=False),
+        "Lx16_c1_fixbx_p32": pair_entry(16.0, c1_32, controls["c1_fixbx_p32"], compare_t67=True),
+    }
+
+
 def compare_nested(a, b, path="summary", tol=1e-10):
     if type(a) is not type(b):
         if isinstance(a, (int, float)) and isinstance(b, (int, float)):
@@ -858,6 +980,20 @@ def run_tamper_tests(shards, controls, summary, geom, dm):
         compare_nested(summary, bad)
     expect_fail("summary_c3_flux_zscore_tamper", t14)
 
+    # 15. Tampered Case 0 dphi_par/Te_nom drop ratio (falsely claiming 1/ppc = 4.0)
+    def t15():
+        bad = copy.deepcopy(summary)
+        bad["dphi_par_ppc_check"]["drop_32_to_128_final"] = 4.0
+        compare_nested(summary, bad)
+    expect_fail("summary_dphi_par_drop_tamper", t15)
+
+    # 16. Tampered Lx=32 seed-energy difference share of delta |dEb|
+    def t16():
+        bad = copy.deepcopy(summary)
+        bad["seed_weakening_pert_mode1"]["Lx32_c3_fixbx_p16"]["seed_diff_over_delta_abs_dEb"] = 1.0
+        compare_nested(summary, bad)
+    expect_fail("summary_c3_seed_energy_frac_tamper", t16)
+
     return passed, tests
 
 
@@ -876,6 +1012,8 @@ def main():
     ctrl_summary = validate_controls(controls)
     ctrl_spec = compute_control_spectra_fits(controls)
     c3_flux_cmp = compute_c3_flux_comparison(by_c, controls)
+    dphi_ppc = compute_dphi_par_ppc_check(controls, geom)
+    seed_weak = compute_seed_weakening(by_c, controls, geom)
 
     # Exact archive match check for check_c0 vs shard 0 case 0 rep 1
     arch_c0 = [x for x in by_c[0] if x["seed_pair"] == 1][0]
@@ -906,6 +1044,8 @@ def main():
         "controls": ctrl_summary,
         "controls_spectra_fits": ctrl_spec,
         "c3_ppc16_flux_comparison": c3_flux_cmp,
+        "dphi_par_ppc_check": dphi_ppc,
+        "seed_weakening_pert_mode1": seed_weak,
     }
 
     with open(os.path.join(ROOT, "summary.json"), "r", encoding="utf-8") as f:
@@ -948,6 +1088,30 @@ def main():
         f"arch_mean={c3_flux_cmp['archive_dflux_mean']:.6f} arch_sd={c3_flux_cmp['archive_dflux_sd']:.6f} "
         f"z={c3_flux_cmp['z_score']:+.2f} arch_ge_fix={c3_flux_cmp['archive_n_ge_fix']}/{c3_flux_cmp['archive_n']} "
         f"abs_dEb_ratio={c3_flux_cmp['abs_dEb_ratio']:.2f}x"
+    )
+    sc = dphi_ppc["c0_orig_ppc_scan"]
+    print(
+        f"dphi_par_Te_nom_c0_ppc32_64_128: "
+        f"final=({sc['check_c0']['ratio_to_Te_nom_final']:.2f},"
+        f"{sc['c0_orig_p64']['ratio_to_Te_nom_final']:.2f},"
+        f"{sc['c0_orig_p128']['ratio_to_Te_nom_final']:.2f}) "
+        f"drop={dphi_ppc['drop_32_to_128_final']:.2f}x "
+        f"2ndhalf=({sc['check_c0']['ratio_to_Te_nom_second_half_mean']:.2f},"
+        f"{sc['c0_orig_p64']['ratio_to_Te_nom_second_half_mean']:.2f},"
+        f"{sc['c0_orig_p128']['ratio_to_Te_nom_second_half_mean']:.2f}) "
+        f"drop={dphi_ppc['drop_32_to_128_second_half']:.2f}x "
+        f"inv_ppc_req={dphi_ppc['expected_drop_inv_ppc']:.2f}x "
+        f"Te_mid/Te_nom={dphi_ppc['te_mid_over_te_nom']:.2f}x "
+        f"c3_fixbx_p16_final={dphi_ppc['c3_fixbx_p16_upper']['ratio_to_Te_nom_final']:.2f}(no_ppc_scan)"
+    )
+    s32 = seed_weak["Lx32_c3_fixbx_p16"]
+    print(
+        f"c3_pert_mode1_weakening: amp={s32['amplitude_factor']:.2f}x "
+        f"By={s32['orig_By_pert_over_B0']:.3f}->{s32['fix_By_pert_over_B0']:.3f} "
+        f"flux0={s32['orig_flux_range_0']:.5f}->{s32['fix_flux_range_0']:.5f} "
+        f"seed_E={s32['orig_dEb_pert']:.3e}->{s32['fix_dEb_pert']:.3e}({s32['seed_energy_factor']:.2f}x) "
+        f"seed_diff={s32['seed_energy_diff']:.3e} delta_abs_dEb={s32['delta_abs_dEb']:.3e} "
+        f"frac={100*s32['seed_diff_over_delta_abs_dEb']:.1f}%"
     )
     print(f"tamper_tests={passed}/{len(tests)}")
     for name, status in tests:
