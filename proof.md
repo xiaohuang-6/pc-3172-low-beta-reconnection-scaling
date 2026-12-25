@@ -1,7 +1,7 @@
 # PC-003172: Deep Audit, Initialization/Diagnostic Fixes, and Nonthermal-Tail Assessment of a 2D Low-Beta Spectral-Maxwell PIC Archive
 
 **Problem:** `PC-003172` (*Scaling of nonthermal particle acceleration and energy partition to macroscopic, very-low-beta reconnection*)  
-**Claim:** `partial result` (archive audit, solver bug fixes, 23 controlled verification runs, and quantitative negative finding on nonthermal power-law formation and nominal `beta_e <= 0.02` attainment in the archive; the full macroscopic scaling problem remains open).
+**Claim:** `partial result` (archive audit, solver bug fixes, 23 controlled verification runs, and quantitative finding that no hard nonthermal power law forms and nominal `beta_e <= 0.02` is never attained in the archive; the full macroscopic scaling problem remains open).
 
 ---
 
@@ -117,30 +117,36 @@ Welch `t`-tests between `ppc = 32` and `ppc = 16` confirm strong `1/ppc` contami
 
 At fixed `t ≈ 66.68`, reconnected flux collapses toward zero (`+0.00553 -> +0.00024`) while `|dEb|` more than doubles and `dEki/|dEb|` climbs to `0.768`: this is Alfvénic/compressional relaxation of the blown-up `B_pert,x = 0.092 (Lx/Ly) B0` seed field into ion motion, not reconnection scaling. Meanwhile `dEtot` stays constant at `+2.12e-5`, independent of `Lx`.
 
-### 4.3 Spectral Shape Analysis: Heated Maxwellian, **Not** a Nonthermal Power Law
+### 4.3 Spectral Shape Analysis: No Hard Nonthermal Power Law (Not Strictly Single-Temperature Maxwellian)
 
-Fitting the terminal `ppc = 32` ensemble-mean differential spectrum `dN/dE = h[b] / dE[b]` for `E >= 0.006` and `h[b] >= 1e-6` (with 32-realization jackknife standard errors) compares a single heated Maxwell-Boltzmann tail (`dN/dE ∝ sqrt(E) exp(-E/T_eff)`) against a power law (`dN/dE ∝ E^-p`):
+Comparing the terminal `ppc = 32` ensemble-mean differential spectrum `dN/dE = h[b] / dE[b]` for `E >= 0.006` and `h[b] >= 1e-6` against a single Maxwell-Boltzmann tail (`dN/dE ∝ sqrt(E) exp(-E/T)`) and a single power law (`dN/dE ∝ E^-p`) using **both** (i) unweighted log-space OLS (with 32-realization jackknife standard errors) and (ii) **exact bin-integrated weighted `chi^2/dof`** using the 32-seed standard errors (`se[b] = stdev(h_r[b]) / sqrt(32)`, `dof = nbins - 2`):
 
-| Case | Species | `nbins` | `E_max,occ` | Maxwell `T_eff ± SE` | Maxwell `R^2` | Power-law `p ± SE` | Power-law `R^2` |
-|---:|:---:|---:|---:|---:|---:|---:|---:|
-| 0 | i | 5 | `2.054e-2` | `0.001417 ± 0.000038` | **0.99988** | `8.05 ± 0.21` | 0.97206 |
-| 0 | e | 4 | `1.540e-2` | `0.001035 ± 0.000035` | **0.99657** | `9.37 ± 0.31` | 0.96413 |
-| 1 | i | 5 | `2.054e-2` | `0.001461 ± 0.000019` | **0.99983** | `7.77 ± 0.10` | 0.96574 |
-| 1 | e | 5 | `2.054e-2` | `0.001261 ± 0.000054` | **0.99995** | `9.10 ± 0.37` | 0.96948 |
-| 2 | i | 5 | `2.738e-2` | `0.001553 ± 0.000014` | **0.99999** | `7.29 ± 0.06` | 0.96916 |
-| 2 | e | 5 | `2.738e-2` | `0.001369 ± 0.000028` | **0.99989** | `8.35 ± 0.16` | 0.97225 |
-| 3 | i | 6 | `2.738e-2` | `0.001618 ± 0.000040` | **0.99989** | `8.32 ± 0.19` | 0.95127 |
-| 3 | e | 5 | `2.738e-2` | `0.001488 ± 0.000016` | **0.99955** | `7.66 ± 0.08` | 0.97618 |
-| 4 | i | 5 | `2.054e-2` | `0.001424 ± 0.000035` | **0.99987** | `7.99 ± 0.19` | 0.96655 |
-| 4 | e | 4 | `1.540e-2` | `0.001188 ± 0.000019` | **0.99891** | `8.19 ± 0.13` | 0.98880 |
-| 5 | i | 5 | `2.054e-2` | `0.001504 ± 0.000020` | **0.99998** | `7.54 ± 0.10` | 0.96852 |
-| 5 | e | 5 | `2.054e-2` | `0.001368 ± 0.000042` | **0.99825** | `8.40 ± 0.25` | 0.98159 |
-| 6 | i | 5 | `2.738e-2` | `0.001586 ± 0.000012` | **0.99997** | `7.14 ± 0.05` | 0.97061 |
-| 6 | e | 5 | `2.738e-2` | `0.001416 ± 0.000022` | **0.99951** | `8.07 ± 0.12` | 0.97620 |
-| 7 | i | 6 | `2.738e-2` | `0.001613 ± 0.000041` | **0.99962** | `8.33 ± 0.20` | 0.94698 |
-| 7 | e | 5 | `2.738e-2` | `0.001494 ± 0.000015` | **0.99981** | `7.62 ± 0.07` | 0.97357 |
+| Case | Species | `nbins` | `E_max,occ` | OLS Maxw `T_eff ± SE` | OLS Maxw `R^2` | Bin-int Maxw `T_int` | Bin-int Maxw `chi^2/dof` | OLS PL `p ± SE` | OLS PL `R^2` | Bin-int PL `chi^2/dof` |
+|---:|:---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 0 | i | 5 | `2.054e-2` | `0.001417 ± 0.000038` | 0.99988 | `0.001355` | 0.58 | `8.05 ± 0.21` | 0.97206 | 882.29 |
+| 0 | e | 4 | `1.540e-2` | `0.001035 ± 0.000035` | 0.99657 | `0.001079` | **10.12** | `9.37 ± 0.31` | 0.96413 | 376.42 |
+| 1 | i | 5 | `2.054e-2` | `0.001461 ± 0.000019` | 0.99983 | `0.001427` | 1.52 | `7.77 ± 0.10` | 0.96574 | 2540.07 |
+| 1 | e | 5 | `2.054e-2` | `0.001261 ± 0.000054` | 0.99995 | `0.001204` | 0.17 | `9.10 ± 0.37` | 0.96948 | 876.41 |
+| 2 | i | 5 | `2.738e-2` | `0.001553 ± 0.000014` | 0.99999 | `0.001502` | 0.47 | `7.29 ± 0.06` | 0.96916 | 3768.28 |
+| 2 | e | 5 | `2.738e-2` | `0.001369 ± 0.000028` | 0.99989 | `0.001283` | 3.84 | `8.35 ± 0.16` | 0.97225 | 1451.34 |
+| 3 | i | 6 | `2.738e-2` | `0.001618 ± 0.000040` | 0.99989 | `0.001582` | 3.12 | `8.32 ± 0.19` | 0.95127 | 8316.85 |
+| 3 | e | 5 | `2.738e-2` | `0.001488 ± 0.000016` | 0.99955 | `0.001368` | **16.87** | `7.66 ± 0.08` | 0.97618 | 2622.83 |
+| 4 | i | 5 | `2.054e-2` | `0.001424 ± 0.000035` | 0.99987 | `0.001386` | 0.37 | `7.99 ± 0.19` | 0.96655 | 1153.37 |
+| 4 | e | 4 | `1.540e-2` | `0.001188 ± 0.000019` | 0.99891 | `0.001105` | 2.41 | `8.19 ± 0.13` | 0.98880 | 211.03 |
+| 5 | i | 5 | `2.054e-2` | `0.001504 ± 0.000020` | 0.99998 | `0.001454` | 0.37 | `7.54 ± 0.10` | 0.96852 | 2528.71 |
+| 5 | e | 5 | `2.054e-2` | `0.001368 ± 0.000042` | 0.99825 | `0.001222` | 3.01 | `8.40 ± 0.25` | 0.98159 | 601.30 |
+| 6 | i | 5 | `2.738e-2` | `0.001586 ± 0.000012` | 0.99997 | `0.001524` | 0.12 | `7.14 ± 0.05` | 0.97061 | 4229.63 |
+| 6 | e | 5 | `2.738e-2` | `0.001416 ± 0.000022` | 0.99951 | `0.001315` | 1.88 | `8.07 ± 0.12` | 0.97620 | 1099.36 |
+| 7 | i | 6 | `2.738e-2` | `0.001613 ± 0.000041` | 0.99962 | `0.001607` | 3.77 | `8.33 ± 0.20` | 0.94698 | 10429.67 |
+| 7 | e | 5 | `2.738e-2` | `0.001494 ± 0.000015` | 0.99981 | `0.001398` | **11.25** | `7.62 ± 0.07` | 0.97357 | 2617.43 |
 
-**16/16** species-case spectra are far better fit by a single heated Maxwellian (`R^2 = 0.99657–0.99999`) than by a power law (`R^2 = 0.94698–0.98880`). The maximum occupied energy bin (`2.738e-2`) spans only **`3.80x` `B0^2/2 = 0.0072`** (~`0.58` decades), and local log-log slopes plunge super-exponentially from `-1.1` (`1.54e-3`) to `-15.2` (`2.74e-2`). Thus no nonthermal power law forms in `PC-3172`, and `tail_frame` (`0.000027–0.000130`) tracks thermal heating of the pre-existing Harris-sheet Maxwellian (plus `1/ppc` self-heating), explaining why nominal `beta = 0.03` shows *higher* `tail_frame` (`+9.2` to `+22.9 sigma`) than `beta = 0.006` despite *smaller* `|dEb|`.
+**No hard nonthermal power law is seen in this archive:** across all 16 strata, bin-integrated single power-law fits are overwhelmingly rejected (`chi^2/dof = 211.03–10429.67`; OLS `R^2 = 0.94698–0.98880`, steep `p = 7.14 ± 0.05` to `9.37 ± 0.31`), the fit window spans only `0.38–0.63` decades up to `E_max,occ = 2.738e-2` (`3.80x` `B0^2/2 = 0.0072`), and local log-log slopes across occupied bins (`E >= 1.3e-3`) steepen monotonically from `-0.95` to `-16.87`.
+
+At the same time, the **archive spectra are not all strictly single-temperature Maxwellians.** Although unweighted log-space OLS yields high `R^2 = 0.99657–0.99999` (dominated by the steep multi-decade exponential drop), the bin-integrated `chi^2/dof` test with the 32-seed errors clearly rejects a single Maxwellian for the `Lx = 32` electrons — **`chi^2/dof = 16.87`** (`chi^2 = 50.61`, `dof = 3`, Case 3, `beta = 0.006`) and **`11.25`** (`chi^2 = 33.75`, `dof = 3`, Case 7, `beta = 0.030`) — as well as Case 0 electrons (`chi^2/dof = 10.12`, `dof = 2`), with moderate excess in Cases 2, 3, 5, and 7 (`1.88–3.84`). A relativistic bin-integrated Maxwell-Jüttner fit does not remove this excess (`chi^2/dof = 18.64` for Case 3 electrons and `12.88` for Case 7 electrons), and adjacent-bin electron slope temperatures rise with energy across the fitted bins:
+- Case 3 (`Lx = 32, beta = 0.006`): `T_loc,int = [0.001348, 0.001398, 0.001422, 0.001463]` (midpoint formula: `[0.001381, 0.001447, 0.001490, 0.001554]`).
+- Case 7 (`Lx = 32, beta = 0.030`): `T_loc,int = [0.001379, 0.001409, 0.001454, 0.001427]` (midpoint formula: `[0.001412, 0.001458, 0.001523, 0.001518]`, flat within uncertainty in the last bin `h = 1.16e-5 ± 1.19e-6`).
+
+Thus the supported conclusion is that **no hard power law forms in `PC-3172`**, while the `Lx = 32` electron tails exhibit modest but statistically significant positive curvature (consistent with multi-temperature / spatially heterogeneous heating or weak energization, not a single Maxwellian). Consequently, `tail_frame` (`0.000027–0.000130`) is dominated by heated quasi-thermal Harris-sheet particles (plus `1/ppc` self-heating), explaining why nominal `beta = 0.03` shows *higher* `tail_frame` (`+9.2` to `+22.9 sigma`) than `beta = 0.006` despite *smaller* `|dEb|`.
 
 ---
 
@@ -174,9 +180,9 @@ Fitting the terminal `ppc = 32` ensemble-mean differential spectrum `dN/dE = h[b
 
 Five decisive conclusions emerge:
 1. **Unperturbed (`pert=0`) noise explains nearly all field/drift/noise diagnostics:** `dEtot`, `dEe`, `dBe`, `jet_e`, and `max|E_par|` in `h0_b006` match Case 0 quantitatively and scale cleanly as `1/ppc` (fields/energies) or `1/sqrt(ppc)` (`jet_e`, `max|E_par|`). Even the fraction of electron work attributed to `E_par` (`epar_e%`) falls monotonically from **`13.8%` (`ppc=32`) -> `6.2%` (`ppc=64`) -> `3.9%` (`ppc=128`)** (and `4.1%` at `dx = 0.0625`), proving that `E_par` heating and `dphi_par / T_e ~ 250–1386` are dominated by `1/ppc` longitudinal grid noise rather than physical double layers.
-2. **Constant-`B_pert,x` patch (`pert_mode = 1`) eliminates `>80%` of the archive's `Lx = 32` `|dEb|`:** At `Lx = 32, t = 210, ppc = 16`, `c3_fixbx_p16` reconnects **more** flux (`+0.02138` vs archive `+0.01945`) while releasing **`5.15x` less** magnetic energy (`-1.92e-4` vs `-9.90e-4`), revealing that `dEtot/|dEb| = 70.5%` once the artificial `B_pert` release is removed. Similarly, at `Lx = 16, t = 66.68`, `c1_fixbx_p32` cuts `|dEb|` from `2.65e-4` to `1.07e-4` while keeping `dflux` nearly unchanged (`+0.00272` vs `+0.00306`), collapsing the fake ion-dominance jump (`dEki/|dEb|: 0.667 -> 0.594`).
-3. **True `beta_e <= 0.02` lobes (`Ly = 16`, `beta_e,mid = 0.0038` vs `0.0158`) still produce zero power law up to `t = 200`:** Both `c0_Ly16_b006_t200_p32` and `c0_Ly16_b03_t200_p32` develop strong secondary islands (`B_y,m2 = 0.045`, `B_y,m3 = 0.051–0.057`, `dflux = 0.020–0.021`), yet yield nearly identical `dEb`, `dEki/|dEb|`, `dEke/|dEb|`, and strictly Maxwellian spectra (`R^2 = 0.9985–0.9999`, `tail_up_e = 0`).
-4. **Refined resolution (`dx = 0.0625, ppc = 16`) cuts `dEtot` by `4.16x` (`26.4% -> 6.1%`)** and lowers `dEke/|dEb|` from `0.575` to `0.437` while leaving `dEki/|dEb| = 0.567` and preserving the purely Maxwellian high-energy spectrum (`R^2 = 0.9973` ions, `0.99999` electrons).
+2. **Constant-`B_pert,x` patch (`pert_mode = 1`) eliminates `>80%` of the archive's `Lx = 32` `|dEb|`:** At `Lx = 32, t = 210, ppc = 16`, the single-seed `c3_fixbx_p16` run yields a **comparable** flux change (`+0.02138` vs the 32-seed archive mean `+0.01945`, seed-to-seed standard deviation `0.00225`, range `+0.01532` to `+0.02533`, `7/32` archive seeds `>= +0.02138`, `z = +0.86`) while releasing **`5.17x` less** magnetic energy (`-1.915e-4` vs `-9.897e-4`), revealing that `dEtot/|dEb| = 70.5%` once the artificial `B_pert` release is removed. (Because `c3_fixbx_p16` is a single seed, it does not establish statistically greater reconnected flux.) Similarly, at `Lx = 16, t = 66.68`, `c1_fixbx_p32` cuts `|dEb|` from `2.65e-4` to `1.07e-4` while keeping `dflux` nearly unchanged (`+0.00272` vs `+0.00306`), collapsing the fake ion-dominance jump (`dEki/|dEb|: 0.667 -> 0.594`).
+3. **True `beta_e <= 0.02` lobes (`Ly = 16`, `beta_e,mid = 0.0038` vs `0.0158`) still produce no power law up to `t = 200`:** Both `c0_Ly16_b006_t200_p32` and `c0_Ly16_b03_t200_p32` develop strong secondary islands (`B_y,m2 = 0.045`, `B_y,m3 = 0.051–0.057`, `dflux = 0.020–0.021`), yet yield nearly identical `dEb`, `dEki/|dEb|`, `dEke/|dEb|`, and single-seed spectra showing no power law (`tail_up_e = 0`). For `E >= 0.006` and `h >= 1e-6`, unweighted Maxwell-Boltzmann `R^2` spans **`0.99705–0.99989`** (min `0.99705` for `beta = 0.03` ions, `nbins = 5`; `beta = 0.03` electrons `0.99811`, `beta = 0.006` ions `0.99968`, electrons `0.99989`; power-law `R^2 = 0.96812–0.98623`, `p = 6.76–9.05`). Under the stricter cut `h >= 1e-5` (dropping `b = 42` for `beta = 0.03` ions and `b = 41` for `beta = 0.03` electrons), Maxwell-Boltzmann `R^2` is **`0.99854–0.99993`** (power-law `R^2 = 0.97995–0.98623`, `p = 6.76–8.32`). Without multi-seed error bars, these single-seed spectra are described as showing no power law rather than as strictly Maxwellian.
+4. **Refined resolution (`dx = 0.0625, ppc = 16`) cuts `dEtot` by `4.16x` (`26.4% -> 6.1%`)** and lowers `dEke/|dEb|` from `0.575` to `0.437` while leaving `dEki/|dEb| = 0.567`, with no power law in the high-energy spectrum (single-seed `E >= 0.006`: with `h >= 1e-6`, Maxwell-Boltzmann `R^2 = 0.99729` ions / `0.99743` electrons vs power-law `0.98454` / `0.96679`; with `h >= 1e-5`, `0.99729` ions / `0.99999` electrons on `nbins = 3` vs power-law `0.98454` / `0.99274`).
 5. **Anisotropy stays weak:** `T_par/T_perp` remains within `0.955–1.075` across all 23 controls (no firehose/mirror regime reached).
 
 ---

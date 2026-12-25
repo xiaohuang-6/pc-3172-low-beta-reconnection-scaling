@@ -20,12 +20,137 @@ def sha256_bytes(b):
     return hashlib.sha256(b).hexdigest()
 
 
+def bin_lo(b):
+    return 10.0 ** (-7.0 + b / 8.0)
+
+
+def bin_hi(b):
+    return 10.0 ** (-7.0 + (b + 1.0) / 8.0)
+
+
 def bin_center(b):
     return 10.0 ** (-7.0 + (b + 0.5) / 8.0)
 
 
 def bin_width(b):
-    return 10.0 ** (-7.0 + (b + 1.0) / 8.0) - 10.0 ** (-7.0 + b / 8.0)
+    return bin_hi(b) - bin_lo(b)
+
+
+def mb_cdf(e_val, temp):
+    x = e_val / temp
+    if x > 700.0:
+        return 1.0
+    return math.erf(math.sqrt(x)) - (2.0 / math.sqrt(math.pi)) * math.sqrt(x) * math.exp(-x)
+
+
+def mb_bin(b, temp):
+    return mb_cdf(bin_hi(b), temp) - mb_cdf(bin_lo(b), temp)
+
+
+def mj_bin(b, temp, mass):
+    a, c = bin_lo(b), bin_hi(b)
+    m_pts = 32
+    step = (c - a) / m_pts
+    tot = 0.0
+    for i in range(m_pts + 1):
+        e_val = a + i * step
+        g = 1.0 + e_val / mass
+        val = g * math.sqrt(max(0.0, g * g - 1.0)) * math.exp(-e_val / temp)
+        wt = 1.0 if (i == 0 or i == m_pts) else (4.0 if i % 2 == 1 else 2.0)
+        tot += wt * val
+    return tot * step / 3.0
+
+
+def pl_bin(b, p_idx):
+    return (bin_hi(b) ** (1.0 - p_idx) - bin_lo(b) ** (1.0 - p_idx)) / (1.0 - p_idx)
+
+
+def _profile_chi2_fit(hm, se, bs, basis_fn, p_lo, p_hi, n_grid=200, log_grid=True):
+    def chi2_at(param):
+        num = den = 0.0
+        ps = []
+        for b in bs:
+            pv = basis_fn(b, param)
+            ps.append(pv)
+            w = 1.0 / (se[b] ** 2)
+            num += hm[b] * pv * w
+            den += pv * pv * w
+        if den <= 0.0:
+            return 1e99, 0.0
+        amp = num / den
+        c2 = sum(((hm[b] - amp * pv) / se[b]) ** 2 for b, pv in zip(bs, ps))
+        return c2, amp
+
+    best_c2, best_p = 1e99, p_lo
+    for k in range(n_grid + 1):
+        frac = k / n_grid
+        pv = p_lo * ((p_hi / p_lo) ** frac) if log_grid else (p_lo + (p_hi - p_lo) * frac)
+        c2, _ = chi2_at(pv)
+        if c2 < best_c2:
+            best_c2, best_p = c2, pv
+    if log_grid:
+        lo = max(p_lo, best_p * 0.75)
+        hi = min(p_hi, best_p * 1.35)
+    else:
+        step = (p_hi - p_lo) / n_grid
+        lo = max(p_lo, best_p - 4.0 * step)
+        hi = min(p_hi, best_p + 4.0 * step)
+    gr = (math.sqrt(5.0) - 1.0) / 2.0
+    c_pt = hi - gr * (hi - lo)
+    d_pt = lo + gr * (hi - lo)
+    fc, _ = chi2_at(c_pt)
+    fd, _ = chi2_at(d_pt)
+    for _ in range(70):
+        if fc < fd:
+            hi, d_pt, fd = d_pt, c_pt, fc
+            c_pt = hi - gr * (hi - lo)
+            fc, _ = chi2_at(c_pt)
+        else:
+            lo, c_pt, fc = c_pt, d_pt, fd
+            d_pt = lo + gr * (hi - lo)
+            fd, _ = chi2_at(d_pt)
+    popt = 0.5 * (lo + hi)
+    c2opt, aopt = chi2_at(popt)
+    dof = len(bs) - 2
+    return popt, aopt, c2opt, dof, c2opt / dof
+
+
+def adjacent_bin_t_int(hm, bs):
+    out = []
+    for k in range(len(bs) - 1):
+        b1, b2 = bs[k], bs[k + 1]
+        target = hm[b2] / hm[b1]
+        lo, hi = 5e-4, 5e-3
+        for _ in range(70):
+            mid = 0.5 * (lo + hi)
+            if mb_bin(b2, mid) / mb_bin(b1, mid) < target:
+                lo = mid
+            else:
+                hi = mid
+        out.append(0.5 * (lo + hi))
+    return out
+
+
+def adjacent_bin_t_mid(hm, bs):
+    out = []
+    for k in range(len(bs) - 1):
+        b1, b2 = bs[k], bs[k + 1]
+        y1 = math.log((hm[b1] / bin_width(b1)) / math.sqrt(bin_center(b1)))
+        y2 = math.log((hm[b2] / bin_width(b2)) / math.sqrt(bin_center(b2)))
+        out.append(-(bin_center(b2) - bin_center(b1)) / (y2 - y1))
+    return out
+
+
+def local_loglog_slope_range(hm):
+    occ = [b for b in range(80) if hm[b] > 0.0 and bin_center(b) >= 1.3e-3]
+    slopes = []
+    for k in range(len(occ) - 1):
+        b1, b2 = occ[k], occ[k + 1]
+        s = (
+            math.log(hm[b2] / bin_width(b2)) - math.log(hm[b1] / bin_width(b1))
+        ) / (math.log(bin_center(b2)) - math.log(bin_center(b1)))
+        slopes.append(s)
+    return min(slopes), max(slopes)
 
 
 def ols(xs, ys):
@@ -439,11 +564,33 @@ def compute_stats(by_c):
             se_te = math.sqrt((n - 1) / n * sum((v - mte) ** 2 for v in jte))
             se_p = math.sqrt((n - 1) / n * sum((v - mp) ** 2 for v in jp))
             max_b = max(b for b in range(80) if hm[b] > 0)
+            se_b = [statistics.stdev([h[b] for h in h_all]) / math.sqrt(n) for b in range(80)]
+            t_mi, a_mi, c2_mi, dof_mi, rc2_mi = _profile_chi2_fit(
+                hm, se_b, bs, mb_bin, 5e-4, 1e-2, n_grid=200, log_grid=True
+            )
+            mass_s = 1.0 if si == 0 else 0.04
+            t_mj, a_mj, c2_mj, dof_mj, rc2_mj = _profile_chi2_fit(
+                hm, se_b, bs, lambda b, tp, m=mass_s: mj_bin(b, tp, m),
+                5e-4, 1e-2, n_grid=160, log_grid=True
+            )
+            p_pi, a_pi, c2_pi, dof_pi, rc2_pi = _profile_chi2_fit(
+                hm, se_b, bs, pl_bin, 2.0, 20.0, n_grid=200, log_grid=False
+            )
+            ll_min, ll_max = local_loglog_slope_range(hm)
             spectra_fits[str(cid)][sn] = {
                 "nbins": len(bs), "E_min": bin_center(bs[0]), "E_max_fit": bin_center(bs[-1]),
                 "E_max_occ": bin_center(max_b),
                 "maxw_Teff": te, "maxw_Teff_se": se_te, "maxw_R2": r2e,
                 "pl_slope": pv, "pl_slope_se": se_p, "pl_R2": r2p,
+                "maxw_int_Teff": t_mi, "maxw_int_amp": a_mi,
+                "maxw_int_chi2": c2_mi, "maxw_int_dof": dof_mi, "maxw_int_chi2_dof": rc2_mi,
+                "mj_int_Teff": t_mj, "mj_int_amp": a_mj,
+                "mj_int_chi2": c2_mj, "mj_int_dof": dof_mj, "mj_int_chi2_dof": rc2_mj,
+                "pl_int_slope": p_pi, "pl_int_amp": a_pi,
+                "pl_int_chi2": c2_pi, "pl_int_dof": dof_pi, "pl_int_chi2_dof": rc2_pi,
+                "Tloc_mid": adjacent_bin_t_mid(hm, bs),
+                "Tloc_int": adjacent_bin_t_int(hm, bs),
+                "loglog_slope_min": ll_min, "loglog_slope_max": ll_max,
             }
 
     for a in range(4):
@@ -512,6 +659,64 @@ def validate_controls(controls):
             "max_dgamma_split_err": d["max_dgamma_split_err"],
         }
     return out
+
+
+def compute_control_spectra_fits(controls):
+    targets = ("c0_Ly16_b006_t200_p32", "c0_Ly16_b03_t200_p32", "c0_dx0625_p16")
+    out = {}
+    for name in targets:
+        sf = controls[name]["series"][-1]
+        out[name] = {}
+        for htag, hcut in (("h_ge_1e-6", 1e-6), ("h_ge_1e-5", 1e-5)):
+            out[name][htag] = {}
+            for si, sn in ((0, "ion"), (1, "elec")):
+                h = sf["species"][si]["spectrum"]
+                bs = [b for b in range(1, 79) if bin_center(b) >= 0.006 and h[b] >= hcut]
+                sl_e, _, r2_e = ols(
+                    [bin_center(b) for b in bs],
+                    [math.log((h[b] / bin_width(b)) / math.sqrt(bin_center(b))) for b in bs],
+                )
+                sl_p, _, r2_p = ols(
+                    [math.log(bin_center(b)) for b in bs],
+                    [math.log(h[b] / bin_width(b)) for b in bs],
+                )
+                out[name][htag][sn] = {
+                    "nbins": len(bs),
+                    "E_min": bin_center(bs[0]),
+                    "E_max_fit": bin_center(bs[-1]),
+                    "maxw_Teff": -1.0 / sl_e,
+                    "maxw_R2": r2_e,
+                    "pl_slope": -sl_p,
+                    "pl_R2": r2_p,
+                }
+    return out
+
+
+def compute_c3_flux_comparison(by_c, controls):
+    c3_16 = [x for x in by_c[3] if x["ppc"] == 16]
+    dflux_vals = [x["series"][-1]["flux_range"] - x["series"][0]["flux_range"] for x in c3_16]
+    dEb_vals = [x["series"][-1]["Eb"] - x["series"][0]["Eb"] for x in c3_16]
+    m_fl = statistics.mean(dflux_vals)
+    sd_fl = statistics.stdev(dflux_vals)
+    se_fl = sd_fl / math.sqrt(len(dflux_vals))
+    c3f = controls["c3_fixbx_p16"]
+    fix_fl = c3f["series"][-1]["flux_range"] - c3f["series"][0]["flux_range"]
+    fix_dEb = c3f["series"][-1]["Eb"] - c3f["series"][0]["Eb"]
+    arch_dEb = statistics.mean(dEb_vals)
+    return {
+        "archive_n": len(dflux_vals),
+        "archive_dflux_mean": m_fl,
+        "archive_dflux_sd": sd_fl,
+        "archive_dflux_se": se_fl,
+        "archive_dflux_min": min(dflux_vals),
+        "archive_dflux_max": max(dflux_vals),
+        "archive_n_ge_fix": sum(1 for v in dflux_vals if v >= fix_fl),
+        "fix_dflux": fix_fl,
+        "z_score": (fix_fl - m_fl) / sd_fl,
+        "archive_dEb_mean": arch_dEb,
+        "fix_dEb": fix_dEb,
+        "abs_dEb_ratio": abs(arch_dEb) / abs(fix_dEb),
+    }
 
 
 def compare_nested(a, b, path="summary", tol=1e-10):
@@ -639,6 +844,20 @@ def run_tamper_tests(shards, controls, summary, geom, dm):
         compare_nested(summary, bad)
     expect_fail("control_c1_fixbx_dEb_tamper", t12)
 
+    # 13. Tampered bin-integrated single-Maxwellian chi2/dof
+    def t13():
+        bad = copy.deepcopy(summary)
+        bad["spectra_fits_ppc32"]["3"]["elec"]["maxw_int_chi2_dof"] = 1.0
+        compare_nested(summary, bad)
+    expect_fail("summary_maxw_chi2_tamper", t13)
+
+    # 14. Tampered c3_fixbx_p16 vs archive flux z-score
+    def t14():
+        bad = copy.deepcopy(summary)
+        bad["c3_ppc16_flux_comparison"]["z_score"] = 5.0
+        compare_nested(summary, bad)
+    expect_fail("summary_c3_flux_zscore_tamper", t14)
+
     return passed, tests
 
 
@@ -655,6 +874,8 @@ def main():
     by_c, inv = validate_shards(shards, geom)
     strata, ppc_welch, fixed_t67, beta_welch, spectra_fits = compute_stats(by_c)
     ctrl_summary = validate_controls(controls)
+    ctrl_spec = compute_control_spectra_fits(controls)
+    c3_flux_cmp = compute_c3_flux_comparison(by_c, controls)
 
     # Exact archive match check for check_c0 vs shard 0 case 0 rep 1
     arch_c0 = [x for x in by_c[0] if x["seed_pair"] == 1][0]
@@ -683,6 +904,8 @@ def main():
         "beta_welch_ppc32": beta_welch,
         "spectra_fits_ppc32": spectra_fits,
         "controls": ctrl_summary,
+        "controls_spectra_fits": ctrl_spec,
+        "c3_ppc16_flux_comparison": c3_flux_cmp,
     }
 
     with open(os.path.join(ROOT, "summary.json"), "r", encoding="utf-8") as f:
@@ -710,8 +933,22 @@ def main():
             f"dEb={p['dEb']:+.6f} dEtot={p['dEtot']:+.6f}({100*p['dEtot_over_abs_dEb']:.2f}%) "
             f"dKi/b={p['dEki_over_abs_dEb']:.3f} dKe/b={p['dEke_over_abs_dEb']:.3f} "
             f"MaxwR2=({sf_i['maxw_R2']:.5f},{sf_e['maxw_R2']:.5f}) "
+            f"MaxwChi2dof=({sf_i['maxw_int_chi2_dof']:.2f},{sf_e['maxw_int_chi2_dof']:.2f}) "
             f"p=({sf_i['pl_slope']:.2f}+/-{sf_i['pl_slope_se']:.2f},{sf_e['pl_slope']:.2f}+/-{sf_e['pl_slope_se']:.2f})"
         )
+    ly_b006_6 = ctrl_spec["c0_Ly16_b006_t200_p32"]["h_ge_1e-6"]
+    ly_b03_6 = ctrl_spec["c0_Ly16_b03_t200_p32"]["h_ge_1e-6"]
+    ly_b006_5 = ctrl_spec["c0_Ly16_b006_t200_p32"]["h_ge_1e-5"]
+    ly_b03_5 = ctrl_spec["c0_Ly16_b03_t200_p32"]["h_ge_1e-5"]
+    r2_6 = [ly_b006_6["ion"]["maxw_R2"], ly_b006_6["elec"]["maxw_R2"], ly_b03_6["ion"]["maxw_R2"], ly_b03_6["elec"]["maxw_R2"]]
+    r2_5 = [ly_b006_5["ion"]["maxw_R2"], ly_b006_5["elec"]["maxw_R2"], ly_b03_5["ion"]["maxw_R2"], ly_b03_5["elec"]["maxw_R2"]]
+    print(f"Ly16_t200_MaxwR2: h>=1e-6=[{min(r2_6):.5f},{max(r2_6):.5f}] h>=1e-5=[{min(r2_5):.5f},{max(r2_5):.5f}]")
+    print(
+        f"c3_fixbx_p16_vs_arch_ppc16: fix_dflux={c3_flux_cmp['fix_dflux']:.6f} "
+        f"arch_mean={c3_flux_cmp['archive_dflux_mean']:.6f} arch_sd={c3_flux_cmp['archive_dflux_sd']:.6f} "
+        f"z={c3_flux_cmp['z_score']:+.2f} arch_ge_fix={c3_flux_cmp['archive_n_ge_fix']}/{c3_flux_cmp['archive_n']} "
+        f"abs_dEb_ratio={c3_flux_cmp['abs_dEb_ratio']:.2f}x"
+    )
     print(f"tamper_tests={passed}/{len(tests)}")
     for name, status in tests:
         print(f"  TAMPER {name}: {status}")
