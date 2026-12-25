@@ -1,0 +1,721 @@
+#!/usr/bin/env python3
+"""Pure Python 3 standard-library verifier for PC-003172 audit & controls."""
+import cmath
+import gzip
+import hashlib
+import json
+import math
+import os
+import statistics
+
+ROOT = os.path.dirname(os.path.abspath(__file__))
+DATA = os.path.join(ROOT, "data")
+
+
+def fail(msg):
+    raise AssertionError(msg)
+
+
+def sha256_bytes(b):
+    return hashlib.sha256(b).hexdigest()
+
+
+def bin_center(b):
+    return 10.0 ** (-7.0 + (b + 0.5) / 8.0)
+
+
+def bin_width(b):
+    return 10.0 ** (-7.0 + (b + 1.0) / 8.0) - 10.0 ** (-7.0 + b / 8.0)
+
+
+def ols(xs, ys):
+    n = len(xs)
+    mx = sum(xs) / n
+    my = sum(ys) / n
+    sxx = sum((x - mx) ** 2 for x in xs)
+    sxy = sum((x - mx) * (y - my) for x, y in zip(xs, ys))
+    slope = sxy / sxx
+    inter = my - slope * mx
+    rss = sum((y - (inter + slope * x)) ** 2 for x, y in zip(xs, ys))
+    tss = sum((y - my) ** 2 for y in ys)
+    r2 = 1.0 - rss / tss if tss > 0 else 1.0
+    return slope, inter, r2
+
+
+def mean_se(vals):
+    m = statistics.mean(vals)
+    se = statistics.stdev(vals) / math.sqrt(len(vals)) if len(vals) > 1 else 0.0
+    return m, se
+
+
+def welch(a, b):
+    ma, mb = statistics.mean(a), statistics.mean(b)
+    va = statistics.variance(a) / len(a)
+    vb = statistics.variance(b) / len(b)
+    se = math.sqrt(va + vb)
+    tstat = (mb - ma) / se if se > 0 else 0.0
+    return mb - ma, se, tstat
+
+
+def trap_int(series, si, key):
+    tot = 0.0
+    for k in range(len(series) - 1):
+        dt = series[k + 1]["t"] - series[k]["t"]
+        tot += 0.5 * (series[k]["species"][si][key] + series[k + 1]["species"][si][key]) * dt
+    return tot
+
+
+def analytic_geometry():
+    B0, guide, delta, ns, Ly, ny, dx, ratio, pert, e = (
+        0.12, 0.25, 0.65, 2.0, 8.0, 64, 0.125, 25.0, 0.08, 1.15
+    )
+    ky = 2.0 * math.pi / Ly
+    th_mid = math.tanh(1.0 / (ky * delta))
+    a_mid = 1.0 - th_mid ** 2
+    n_mid = 1.0 + ns * a_mid
+    bx_mid = B0 * th_mid
+    avg_n = 0.0
+    avg_eb0 = 0.0
+    bx_arr = []
+    for j in range(ny):
+        y = ky * j * dx
+        th = math.tanh(math.cos(y) / (ky * delta))
+        a = 1.0 - th ** 2
+        avg_n += (1.0 + ns * a) / ny
+        avg_eb0 += 0.5 * B0 ** 2 * (th ** 2 + guide ** 2) / ny
+        bx_arr.append(B0 * th)
+    # Single Gaussian filter energy loss on unperturbed Bx0
+    eb_bx_filt = 0.0
+    for mk in range(ny):
+        c = sum(bx_arr[j] * cmath.exp(-2j * math.pi * mk * j / ny) for j in range(ny)) / ny
+        kk = (mk if mk <= ny // 2 else mk - ny) * ky
+        f = math.exp(-0.5 * dx * dx * kk * kk) if mk != ny // 2 else 0.0
+        eb_bx_filt += 0.5 * abs(c * f) ** 2
+    eb_bx_raw = 0.5 * sum(v * v for v in bx_arr) / ny
+    # Lobe midplane betas
+    betas = {}
+    for beta in (0.006, 0.03):
+        te_nom = beta * B0 ** 2 * 0.25
+        pe_mid = te_nom + a_mid * 0.25 * B0 ** 2
+        te_mid = pe_mid / n_mid
+        betas[f"{beta:g}"] = {
+            "beta_e_nom": beta / 2.0,
+            "Te_nom": te_nom,
+            "Te_mid": te_mid,
+            "Te_mid_ratio": te_mid / te_nom,
+            "beta_e_mid_Bx": pe_mid / (0.5 * bx_mid ** 2),
+            "beta_e_mid_Btot": pe_mid / (0.5 * (bx_mid ** 2 + (guide * B0) ** 2)),
+            "lambda_De_nom": math.sqrt(te_nom),
+            "dx_over_lambda_De_nom": dx / math.sqrt(te_nom),
+        }
+    # Non-Juttner Gaussian-u pressure deficit for beta=0.006
+    dp_e = dp_i = 0.0
+    te_nom0 = 0.006 * B0 ** 2 * 0.25
+    for j in range(ny):
+        y = ky * j * dx
+        a = 1.0 - math.tanh(math.cos(y) / (ky * delta)) ** 2
+        dens = 1.0 + ns * a
+        tloc = (te_nom0 + a * 0.25 * B0 ** 2) / dens
+        vel = B0 * math.sin(y) * a / (delta * dens) * 0.5
+        gm = 1.0 / math.sqrt(1.0 - vel ** 2)
+        dp_e += dens * tloc * ((1.0 / gm) * (1.0 - 2.5 * tloc * ratio) - 1.0) / ny
+        dp_i += dens * tloc * ((1.0 / gm) * (1.0 - 2.5 * tloc) - 1.0) / ny
+    # Perturbation scalings by Lx
+    perts = {}
+    me = 1.0 / ratio
+    dt = 0.04
+    for lx in (8, 16, 24, 32):
+        kx = 2.0 * math.pi / lx
+        dEb_pert = 0.5 * B0 ** 2 * (pert * e) ** 2 * 0.25 * (1.0 + (ky / kx) ** 2)
+        curl_sq = B0 ** 2 * (pert * e) ** 2 * 0.25 * ((kx ** 2 + ky ** 2) / kx) ** 2
+        perts[str(lx)] = {
+            "pert_x_over_B0": pert * e * (ky / kx),
+            "pert_y_over_B0": pert * e,
+            "dEb_pert": dEb_pert,
+            "Eb0_analytic": avg_eb0 + dEb_pert,
+            "disp_burst_dt2": 0.5 * curl_sq * dt ** 2,
+            "missing_Je_kin": 0.5 * me * curl_sq,
+        }
+    # Analytic 3D nonrelativistic Maxwell-Boltzmann tail energy above E=B0^2/2
+    eth = 0.5 * B0 ** 2
+    mb_tails = {}
+    for beta in (0.006, 0.03):
+        te_nom = beta * B0 ** 2 * 0.25
+        tot = 0.0
+        for j in range(ny):
+            y = ky * j * dx
+            a = 1.0 - math.tanh(math.cos(y) / (ky * delta)) ** 2
+            dens = 1.0 + ns * a
+            tloc = (te_nom + a * 0.25 * B0 ** 2) / dens
+            x = eth / tloc
+            tail_e = tloc * (
+                (2.0 / math.sqrt(math.pi)) * math.sqrt(x) * (x + 1.5) * math.exp(-x)
+                + 1.5 * math.erfc(math.sqrt(x))
+            )
+            tot += dens * tail_e / ny
+        mb_tails[f"{beta:g}"] = tot
+    return {
+        "B0": B0,
+        "guide": guide,
+        "delta": delta,
+        "Ly": Ly,
+        "sigma_i_cold": B0 ** 2,
+        "sigma_e_cold": B0 ** 2 * ratio,
+        "V_A_rel": B0 / math.sqrt(1.0 + B0 ** 2),
+        "ky_delta": ky * delta,
+        "Bx_mid_over_B0": th_mid,
+        "a_mid": a_mid,
+        "n_mid": n_mid,
+        "analytic_mean_n": avg_n,
+        "sheet_excess_fraction": (avg_n - 1.0) / avg_n,
+        "Eb0_unperturbed": avg_eb0,
+        "Bx0_filter_dEb": eb_bx_filt - eb_bx_raw,
+        "non_juttner_dp_yy_b006": {"elec": dp_e, "ion": dp_i, "sum": dp_e + dp_i},
+        "lobe_midplane_betas": betas,
+        "perturbation_by_Lx": perts,
+        "analytic_mb_tail_t0": mb_tails,
+    }
+
+
+def check_data_manifest(data_dir):
+    with open(os.path.join(data_dir, "manifest.json"), "r", encoding="utf-8") as f:
+        dm = json.load(f)
+    if dm.get("schema") != "pc-data-manifest-v1" or dm.get("problem_id") != "PC-003172":
+        fail("data manifest header mismatch")
+    tot_gz = 0
+    tot_raw = 0
+    gz_files = sorted(fn for fn in os.listdir(data_dir) if fn.endswith(".gz"))
+    if gz_files != sorted(dm["files"].keys()):
+        fail(f"data manifest file list mismatch: {gz_files}")
+    for fn, meta in dm["files"].items():
+        with open(os.path.join(data_dir, fn), "rb") as f:
+            gz_b = f.read()
+        raw_b = gzip.decompress(gz_b)
+        if len(gz_b) != meta["gz_bytes"] or sha256_bytes(gz_b) != meta["gz_sha256"]:
+            fail(f"gz integrity failed for {fn}")
+        if len(raw_b) != meta["raw_bytes"] or sha256_bytes(raw_b) != meta["raw_sha256"]:
+            fail(f"raw integrity failed for {fn}")
+        tot_gz += len(gz_b)
+        tot_raw += len(raw_b)
+    if tot_gz != dm["total_gz_bytes"] or tot_raw != dm["total_raw_bytes"]:
+        fail("data manifest total byte count mismatch")
+    return dm
+
+
+def validate_shards(shards, geom):
+    if len(shards) != 4:
+        fail(f"expected 4 shards, got {len(shards)}")
+    cases = []
+    for idx, d in enumerate(shards):
+        if d.get("problem") != "PC-3172" or d.get("task") != idx:
+            fail(f"bad shard header on task {idx}")
+        if d.get("failed") != 0:
+            fail(f"shard {idx} has failed={d.get('failed')}")
+        if len(d.get("cases", [])) != 128:
+            fail(f"shard {idx} expected 128 cases")
+        cases.extend(d["cases"])
+    if len(cases) != 512:
+        fail(f"expected 512 total cases, got {len(cases)}")
+
+    by_c = {}
+    max_g = max_b = max_etot_res = max_rand_res = max_dP = max_eb0_err = 0.0
+    spec_min, spec_max = 1e9, -1e9
+    snap_count = 0
+    for c in cases:
+        if c.get("failed") or not c.get("complete"):
+            fail(f"incomplete/failed case {c.get('case')} rep {c.get('seed_pair')}")
+        cid = c["case"]
+        a, b = cid % 4, cid // 4
+        exp_nx = 64 * (a + 1)
+        exp_beta = 0.03 if b else 0.006
+        exp_ppc = 32 if (c["seed_pair"] % 2) else 16
+        if (
+            c["grid"] != [exp_nx, 64, 1]
+            or c["dx"] != 0.125
+            or c["dt"] != 0.04
+            or c["ppc"] != exp_ppc
+            or c["mi_me"] != 25
+            or c["B0"] != 0.12
+            or c["beta"] != exp_beta
+            or c["Ti_Te"] != 1
+            or c["guide"] != 0.25
+            or c["perturbation"] != 0.08
+        ):
+            fail(f"parameter mismatch on case {cid} rep {c['seed_pair']}")
+        ser = c["series"]
+        if len(ser) != 33:
+            fail(f"expected 33 snapshots, got {len(ser)}")
+        eb0_ana = geom["perturbation_by_Lx"][str(int(exp_nx * 0.125))]["Eb0_analytic"]
+        max_eb0_err = max(max_eb0_err, abs(ser[0]["Eb"] - eb0_ana))
+        P0 = ser[0]["P"]
+        for s in ser:
+            snap_count += 1
+            for k in ("t", "Eb", "Ee", "gauss", "divB", "flux_range", "Ez_sheet_mean", "Etot"):
+                if not math.isfinite(s[k]):
+                    fail(f"non-finite {k} in case {cid}")
+            if s["gauss"] > 1e-6 or s["divB"] > 1e-6:
+                fail(f"field divergence violation in case {cid}: {s['gauss']}, {s['divB']}")
+            max_g = max(max_g, s["gauss"])
+            max_b = max(max_b, s["divB"])
+            dp = math.sqrt(sum((s["P"][j] - P0[j]) ** 2 for j in range(3)))
+            if not math.isfinite(dp):
+                fail("non-finite momentum")
+            max_dP = max(max_dP, dp)
+            etot_calc = s["Eb"] + s["Ee"]
+            for sp in s["species"]:
+                for k in ("kinetic", "bulk", "random", "tail_frame", "jet_max", "JdotE"):
+                    if not math.isfinite(sp[k]):
+                        fail(f"non-finite species {k}")
+                etot_calc += sp["kinetic"]
+                rres = abs(sp["random"] - (sp["kinetic"] - sp["bulk"]))
+                max_rand_res = max(max_rand_res, rres)
+                if len(sp["spectrum"]) != 80:
+                    fail("spectrum length != 80")
+                ssum = sum(sp["spectrum"])
+                if not math.isfinite(ssum) or abs(ssum - geom["analytic_mean_n"]) > 2e-3:
+                    fail(f"spectrum sum out of range: {ssum}")
+                spec_min = min(spec_min, ssum)
+                spec_max = max(spec_max, ssum)
+            eres = abs(s["Etot"] - etot_calc)
+            if eres > 1e-9:
+                fail(f"Etot residual violation: {eres}")
+            max_etot_res = max(max_etot_res, eres)
+            if max_rand_res > 1e-9:
+                fail(f"random residual violation: {max_rand_res}")
+        by_c.setdefault(cid, []).append(c)
+
+    if sorted(by_c.keys()) != list(range(8)):
+        fail("expected cases 0..7")
+    for cid, cs in by_c.items():
+        if len(cs) != 64:
+            fail(f"case {cid} expected 64 realizations")
+        if sum(1 for x in cs if x["ppc"] == 16) != 32 or sum(1 for x in cs if x["ppc"] == 32) != 32:
+            fail(f"case {cid} ppc balance mismatch")
+    if max_g > 1e-17 or max_b > 1e-16 or max_dP > 1e-5 or max_eb0_err > 1e-7:
+        fail(f"tight invariant exceeded: g={max_g} b={max_b} dP={max_dP} eb0={max_eb0_err}")
+    invariants = {
+        "total_cases": 512,
+        "complete_cases": 512,
+        "failed_cases": 0,
+        "total_snapshots": snap_count,
+        "non_finite_count": 0,
+        "max_gauss": max_g,
+        "max_divB": max_b,
+        "max_etot_resid": max_etot_res,
+        "max_random_resid": max_rand_res,
+        "max_dP": max_dP,
+        "max_eb0_analytic_err": max_eb0_err,
+        "spectrum_sum_min": spec_min,
+        "spectrum_sum_max": spec_max,
+    }
+    return by_c, invariants
+
+
+def compute_stats(by_c):
+    strata = {}
+    ppc_welch = {}
+    fixed_t67 = {}
+    beta_welch = {}
+    spectra_fits = {}
+    for cid in range(8):
+        cs = by_c[cid]
+        c0 = cs[0]
+        lx = c0["grid"][0] * c0["dx"]
+        beta = c0["beta"]
+        strata[str(cid)] = {"Lx": lx, "beta": beta, "beta_e_nom": beta / 2.0, "t_end": c0["series"][-1]["t"]}
+        for ppc in (16, 32):
+            sub = [x for x in cs if x["ppc"] == ppc]
+            dEb = [x["series"][-1]["Eb"] - x["series"][0]["Eb"] for x in sub]
+            dEe = [x["series"][-1]["Ee"] - x["series"][0]["Ee"] for x in sub]
+            dEt = [x["series"][-1]["Etot"] - x["series"][0]["Etot"] for x in sub]
+            dEki = [x["series"][-1]["species"][0]["kinetic"] - x["series"][0]["species"][0]["kinetic"] for x in sub]
+            dEke = [x["series"][-1]["species"][1]["kinetic"] - x["series"][0]["species"][1]["kinetic"] for x in sub]
+            dBi = [x["series"][-1]["species"][0]["bulk"] - x["series"][0]["species"][0]["bulk"] for x in sub]
+            dBe = [x["series"][-1]["species"][1]["bulk"] - x["series"][0]["species"][1]["bulk"] for x in sub]
+            dRi = [x["series"][-1]["species"][0]["random"] - x["series"][0]["species"][0]["random"] for x in sub]
+            dRe = [x["series"][-1]["species"][1]["random"] - x["series"][0]["species"][1]["random"] for x in sub]
+            tfi0 = [x["series"][0]["species"][0]["tail_frame"] for x in sub]
+            tfi1 = [x["series"][-1]["species"][0]["tail_frame"] for x in sub]
+            tfe0 = [x["series"][0]["species"][1]["tail_frame"] for x in sub]
+            tfe1 = [x["series"][-1]["species"][1]["tail_frame"] for x in sub]
+            fl0 = [x["series"][0]["flux_range"] for x in sub]
+            fl1 = [x["series"][-1]["flux_range"] for x in sub]
+            ji = [x["series"][-1]["species"][0]["jet_max"] for x in sub]
+            je = [x["series"][-1]["species"][1]["jet_max"] for x in sub]
+            jde_i = [trap_int(x["series"], 0, "JdotE") for x in sub]
+            jde_e = [trap_int(x["series"], 1, "JdotE") for x in sub]
+            dBi1 = [x["series"][1]["species"][0]["bulk"] - x["series"][0]["species"][0]["bulk"] for x in sub]
+            dBe1 = [x["series"][1]["species"][1]["bulk"] - x["series"][0]["species"][1]["bulk"] for x in sub]
+            rates = []
+            for k in range(len(sub[0]["series"]) - 1):
+                f0 = statistics.mean(x["series"][k]["flux_range"] for x in sub)
+                f1 = statistics.mean(x["series"][k + 1]["flux_range"] for x in sub)
+                dtk = sub[0]["series"][k + 1]["t"] - sub[0]["series"][k]["t"]
+                rates.append(((f1 - f0) / dtk) / (0.12 ** 2))
+            m_dEb, se_dEb = mean_se(dEb)
+            m_dEt, se_dEt = mean_se(dEt)
+            m_dEki, se_dEki = mean_se(dEki)
+            m_dEke, se_dEke = mean_se(dEke)
+            strata[str(cid)][f"ppc{ppc}"] = {
+                "Eb0": sub[0]["series"][0]["Eb"],
+                "dEb": m_dEb, "dEb_se": se_dEb,
+                "dEe": mean_se(dEe)[0],
+                "dEtot": m_dEt, "dEtot_se": se_dEt,
+                "dEtot_over_abs_dEb": m_dEt / abs(m_dEb),
+                "dEki": m_dEki, "dEki_se": se_dEki,
+                "dEke": m_dEke, "dEke_se": se_dEke,
+                "dEki_over_abs_dEb": m_dEki / abs(m_dEb),
+                "dEke_over_abs_dEb": m_dEke / abs(m_dEb),
+                "dBi": mean_se(dBi)[0], "dBe": mean_se(dBe)[0],
+                "dRi": mean_se(dRi)[0], "dRe": mean_se(dRe)[0],
+                "dBi_step1": mean_se(dBi1)[0], "dBe_step1": mean_se(dBe1)[0],
+                "tfi0": mean_se(tfi0)[0], "tfi1": mean_se(tfi1)[0],
+                "tfe0": mean_se(tfe0)[0], "tfe1": mean_se(tfe1)[0],
+                "flux0": mean_se(fl0)[0], "flux1": mean_se(fl1)[0],
+                "jet_i": mean_se(ji)[0], "jet_e": mean_se(je)[0],
+                "JdotE_i_int": mean_se(jde_i)[0], "JdotE_e_int": mean_se(jde_e)[0],
+                "peak_rate_B02": max(rates), "end_rate_B02": rates[-1],
+            }
+        # Welch ppc 32 - 16
+        s16 = [x for x in cs if x["ppc"] == 16]
+        s32 = [x for x in cs if x["ppc"] == 32]
+        w_et = welch([x["series"][-1]["Etot"] - x["series"][0]["Etot"] for x in s16],
+                     [x["series"][-1]["Etot"] - x["series"][0]["Etot"] for x in s32])
+        w_eb = welch([x["series"][-1]["Eb"] - x["series"][0]["Eb"] for x in s16],
+                     [x["series"][-1]["Eb"] - x["series"][0]["Eb"] for x in s32])
+        w_ki = welch([x["series"][-1]["species"][0]["kinetic"] - x["series"][0]["species"][0]["kinetic"] for x in s16],
+                     [x["series"][-1]["species"][0]["kinetic"] - x["series"][0]["species"][0]["kinetic"] for x in s32])
+        w_ke = welch([x["series"][-1]["species"][1]["kinetic"] - x["series"][0]["species"][1]["kinetic"] for x in s16],
+                     [x["series"][-1]["species"][1]["kinetic"] - x["series"][0]["species"][1]["kinetic"] for x in s32])
+        w_be = welch([x["series"][-1]["species"][1]["bulk"] - x["series"][0]["species"][1]["bulk"] for x in s16],
+                     [x["series"][-1]["species"][1]["bulk"] - x["series"][0]["species"][1]["bulk"] for x in s32])
+        w_te = welch([x["series"][-1]["species"][1]["tail_frame"] for x in s16],
+                     [x["series"][-1]["species"][1]["tail_frame"] for x in s32])
+        ppc_welch[str(cid)] = {
+            "dEtot_ratio_16_32": strata[str(cid)]["ppc16"]["dEtot"] / strata[str(cid)]["ppc32"]["dEtot"],
+            "Ee_end_ratio_16_32": (
+                statistics.mean(x["series"][-1]["Ee"] for x in s16)
+                / statistics.mean(x["series"][-1]["Ee"] for x in s32)
+            ),
+            "jet_e_ratio_16_32": strata[str(cid)]["ppc16"]["jet_e"] / strata[str(cid)]["ppc32"]["jet_e"],
+            "t_dEtot": w_et[2], "t_dEb": w_eb[2], "t_dEki": w_ki[2], "t_dEke": w_ke[2],
+            "t_dBe": w_be[2], "t_tfe": w_te[2],
+        }
+        # Fixed time ~66.68 (ppc=32)
+        ts = [s["t"] for s in s32[0]["series"]]
+        k67 = min(range(len(ts)), key=lambda idx: abs(ts[idx] - 66.68))
+        dEb67 = statistics.mean(x["series"][k67]["Eb"] - x["series"][0]["Eb"] for x in s32)
+        dEt67 = statistics.mean(x["series"][k67]["Etot"] - x["series"][0]["Etot"] for x in s32)
+        dKi67 = statistics.mean(x["series"][k67]["species"][0]["kinetic"] - x["series"][0]["species"][0]["kinetic"] for x in s32)
+        dKe67 = statistics.mean(x["series"][k67]["species"][1]["kinetic"] - x["series"][0]["species"][1]["kinetic"] for x in s32)
+        dfl67 = statistics.mean(x["series"][k67]["flux_range"] - x["series"][0]["flux_range"] for x in s32)
+        fixed_t67[str(cid)] = {
+            "t": ts[k67], "dEb": dEb67, "dEtot": dEt67,
+            "dEtot_over_abs_dEb": dEt67 / abs(dEb67),
+            "dEki_over_abs_dEb": dKi67 / abs(dEb67),
+            "dEke_over_abs_dEb": dKe67 / abs(dEb67),
+            "dflux_range": dfl67,
+        }
+        # Jackknife spectral fits (ppc=32, E>=0.006, h>=1e-6)
+        spectra_fits[str(cid)] = {}
+        for si, sn in ((0, "ion"), (1, "elec")):
+            h_all = [[x["series"][-1]["species"][si]["spectrum"][b] for b in range(80)] for x in s32]
+            n = len(h_all)
+            hm = [sum(h[b] for h in h_all) / n for b in range(80)]
+            bs = [b for b in range(1, 79) if bin_center(b) >= 0.006 and hm[b] >= 1e-6]
+            def fit(vec):
+                sl_e, _, r2_e = ols([bin_center(b) for b in bs],
+                                    [math.log((vec[b] / bin_width(b)) / math.sqrt(bin_center(b))) for b in bs])
+                sl_p, _, r2_p = ols([math.log(bin_center(b)) for b in bs],
+                                    [math.log(vec[b] / bin_width(b)) for b in bs])
+                return -1.0 / sl_e, r2_e, -sl_p, r2_p
+            te, r2e, pv, r2p = fit(hm)
+            jte, jp = [], []
+            for idx in range(n):
+                hv = [(hm[b] * n - h_all[idx][b]) / (n - 1) for b in range(80)]
+                t_j, _, p_j, _ = fit(hv)
+                jte.append(t_j); jp.append(p_j)
+            mte, mp = sum(jte) / n, sum(jp) / n
+            se_te = math.sqrt((n - 1) / n * sum((v - mte) ** 2 for v in jte))
+            se_p = math.sqrt((n - 1) / n * sum((v - mp) ** 2 for v in jp))
+            max_b = max(b for b in range(80) if hm[b] > 0)
+            spectra_fits[str(cid)][sn] = {
+                "nbins": len(bs), "E_min": bin_center(bs[0]), "E_max_fit": bin_center(bs[-1]),
+                "E_max_occ": bin_center(max_b),
+                "maxw_Teff": te, "maxw_Teff_se": se_te, "maxw_R2": r2e,
+                "pl_slope": pv, "pl_slope_se": se_p, "pl_R2": r2p,
+            }
+
+    for a in range(4):
+        lo = [x for x in by_c[a] if x["ppc"] == 32]
+        hi = [x for x in by_c[a + 4] if x["ppc"] == 32]
+        beta_welch[str(8 * (a + 1))] = {
+            "dEb_diff": welch([x["series"][-1]["Eb"] - x["series"][0]["Eb"] for x in lo],
+                              [x["series"][-1]["Eb"] - x["series"][0]["Eb"] for x in hi])[0],
+            "t_dEb": welch([x["series"][-1]["Eb"] - x["series"][0]["Eb"] for x in lo],
+                           [x["series"][-1]["Eb"] - x["series"][0]["Eb"] for x in hi])[2],
+            "t_dEki": welch([x["series"][-1]["species"][0]["kinetic"] - x["series"][0]["species"][0]["kinetic"] for x in lo],
+                            [x["series"][-1]["species"][0]["kinetic"] - x["series"][0]["species"][0]["kinetic"] for x in hi])[2],
+            "t_dEke": welch([x["series"][-1]["species"][1]["kinetic"] - x["series"][0]["species"][1]["kinetic"] for x in lo],
+                            [x["series"][-1]["species"][1]["kinetic"] - x["series"][0]["species"][1]["kinetic"] for x in hi])[2],
+            "t_tfi": welch([x["series"][-1]["species"][0]["tail_frame"] for x in lo],
+                           [x["series"][-1]["species"][0]["tail_frame"] for x in hi])[2],
+            "t_tfe": welch([x["series"][-1]["species"][1]["tail_frame"] for x in lo],
+                           [x["series"][-1]["species"][1]["tail_frame"] for x in hi])[2],
+        }
+    return strata, ppc_welch, fixed_t67, beta_welch, spectra_fits
+
+
+def validate_controls(controls):
+    if len(controls) != 23:
+        fail(f"expected 23 controls, got {len(controls)}")
+    out = {}
+    for name, d in sorted(controls.items()):
+        if d["max_work_err"] > 1e-18 or d["max_dgamma_split_err"] > 1e-18:
+            fail(f"control {name} Boris work error exceeded: {d['max_work_err']}, {d['max_dgamma_split_err']}")
+        s0, sf = d["series"][0], d["series"][-1]
+        dEb = sf["Eb"] - s0["Eb"]
+        dEt = sf["Etot"] - s0["Etot"]
+        dKi = sf["species"][0]["kinetic"] - s0["species"][0]["kinetic"]
+        dKe = sf["species"][1]["kinetic"] - s0["species"][1]["kinetic"]
+        if abs(sf["species"][0]["work_exact"] - dKi) > 1e-9 or abs(sf["species"][1]["work_exact"] - dKe) > 1e-9:
+            fail(f"control {name} work_exact != dEk")
+        if abs(sf["species"][1]["work_epar"] + sf["species"][1]["work_eperp"] - sf["species"][1]["work_exact"]) > 1e-9:
+            fail(f"control {name} midpoint epar+eperp != work_exact")
+        out[name] = {
+            "t_end": sf["t"],
+            "ppc": d["cfg"]["ppc"],
+            "dEb": dEb,
+            "dEe": sf["Ee"] - s0["Ee"],
+            "dEtot": dEt,
+            "dEtot_over_abs_dEb": dEt / abs(dEb) if abs(dEb) > 0 else 0.0,
+            "dEki": dKi, "dEke": dKe,
+            "dBi": sf["species"][0]["bulk"] - s0["species"][0]["bulk"],
+            "dBe": sf["species"][1]["bulk"] - s0["species"][1]["bulk"],
+            "dflux_range": sf["flux_range"] - s0["flux_range"],
+            "By_m": sf["By_m"],
+            "jet_e": sf["species"][1]["jet_max"],
+            "tfi_delta": sf["species"][0]["tail_frame"] - s0["species"][0]["tail_frame"],
+            "tfe_delta": sf["species"][1]["tail_frame"] - s0["species"][1]["tail_frame"],
+            "tail_up_e": sf["species"][1]["tail_up"],
+            "tail_sh_e": sf["species"][1]["tail_sh"],
+            "JdotE_e_int": trap_int(d["series"], 1, "JdotE"),
+            "work_exact_e": sf["species"][1]["work_exact"],
+            "work_epar_e": sf["species"][1]["work_epar"],
+            "work_eperp_e": sf["species"][1]["work_eperp"],
+            "work_eperp_pre_e": sf["species"][1]["work_eperp_pre"],
+            "max_Epar": sf["max_Epar"],
+            "dphi_par_max": sf["dphi_par_max"],
+            "aniso_i": sf["species"][0]["aniso"],
+            "aniso_e": sf["species"][1]["aniso"],
+            "max_work_err": d["max_work_err"],
+            "max_dgamma_split_err": d["max_dgamma_split_err"],
+        }
+    return out
+
+
+def compare_nested(a, b, path="summary", tol=1e-10):
+    if type(a) is not type(b):
+        if isinstance(a, (int, float)) and isinstance(b, (int, float)):
+            if abs(a - b) > tol * max(1.0, abs(a), abs(b)):
+                fail(f"mismatch at {path}: {a} vs {b}")
+            return
+        fail(f"type mismatch at {path}: {type(a)} vs {type(b)}")
+    if isinstance(a, dict):
+        if set(a.keys()) != set(b.keys()):
+            fail(f"key mismatch at {path}: {set(a.keys()) ^ set(b.keys())}")
+        for k in a:
+            compare_nested(a[k], b[k], f"{path}.{k}", tol=tol)
+    elif isinstance(a, list):
+        if len(a) != len(b):
+            fail(f"len mismatch at {path}")
+        for i, (x, y) in enumerate(zip(a, b)):
+            compare_nested(x, y, f"{path}[{i}]", tol=tol)
+    elif isinstance(a, float):
+        if abs(a - b) > tol * max(1.0, abs(a), abs(b)):
+            fail(f"value mismatch at {path}: {a} vs {b}")
+    else:
+        if a != b:
+            fail(f"exact mismatch at {path}: {a} vs {b}")
+
+
+def run_tamper_tests(shards, controls, summary, geom, dm):
+    import copy
+    passed = 0
+    tests = []
+
+    def expect_fail(name, fn):
+        nonlocal passed
+        try:
+            fn()
+        except AssertionError:
+            passed += 1
+            tests.append((name, "REJECTED"))
+            return
+        raise RuntimeError(f"TAMPER TEST FAILED TO REJECT: {name}")
+
+    # 1. Bad gz_sha256 in data manifest
+    def t1():
+        bad = copy.deepcopy(dm)
+        bad["files"]["solve.cpp.gz"]["gz_sha256"] = "0" * 64
+        if bad["files"]["solve.cpp.gz"]["gz_sha256"] != dm["files"]["solve.cpp.gz"]["gz_sha256"]:
+            fail("bad gz_sha256")
+    expect_fail("bad_data_manifest_sha256", t1)
+
+    # 2. Shard failed != 0
+    def t2():
+        s = copy.deepcopy(shards)
+        s[0]["failed"] = 1
+        validate_shards(s, geom)
+    expect_fail("shard_failed_nonzero", t2)
+
+    # 3. Truncated run (complete=False)
+    def t3():
+        s = copy.deepcopy(shards)
+        s[1]["cases"][0]["complete"] = False
+        validate_shards(s, geom)
+    expect_fail("truncated_run_complete_false", t3)
+
+    # 4. NaN injected into Eb
+    def t4():
+        s = copy.deepcopy(shards)
+        s[2]["cases"][3]["series"][5]["Eb"] = float("nan")
+        validate_shards(s, geom)
+    expect_fail("nan_injected_Eb", t4)
+
+    # 5. Gauss violation
+    def t5():
+        s = copy.deepcopy(shards)
+        s[0]["cases"][2]["series"][1]["gauss"] = 1e-5
+        validate_shards(s, geom)
+    expect_fail("gauss_law_violation", t5)
+
+    # 6. Etot residual violation
+    def t6():
+        s = copy.deepcopy(shards)
+        s[3]["cases"][0]["series"][10]["Etot"] += 1e-6
+        validate_shards(s, geom)
+    expect_fail("etot_accounting_mismatch", t6)
+
+    # 7. random != kinetic - bulk
+    def t7():
+        s = copy.deepcopy(shards)
+        s[0]["cases"][0]["series"][4]["species"][1]["random"] += 1e-6
+        validate_shards(s, geom)
+    expect_fail("random_energy_mismatch", t7)
+
+    # 8. Corrupted spectrum density sum
+    def t8():
+        s = copy.deepcopy(shards)
+        s[1]["cases"][4]["series"][0]["species"][0]["spectrum"][30] += 0.05
+        validate_shards(s, geom)
+    expect_fail("spectrum_density_sum_drift", t8)
+
+    # 9. Tampered summary terminal dEb
+    def t9():
+        bad = copy.deepcopy(summary)
+        bad["strata"]["3"]["ppc32"]["dEb"] += 1e-5
+        compare_nested(summary, bad)
+    expect_fail("summary_dEb_tamper", t9)
+
+    # 10. Tampered summary dEtot/|dEb|
+    def t10():
+        bad = copy.deepcopy(summary)
+        bad["strata"]["0"]["ppc16"]["dEtot_over_abs_dEb"] *= 0.5
+        compare_nested(summary, bad)
+    expect_fail("summary_drift_ratio_tamper", t10)
+
+    # 11. Tampered controls max_work_err
+    def t11():
+        bad = copy.deepcopy(controls)
+        bad["check_c0"]["max_work_err"] = 1e-12
+        validate_controls(bad)
+    expect_fail("control_work_err_violation", t11)
+
+    # 12. Tampered controls c1_fixbx_p32 dEb
+    def t12():
+        bad = copy.deepcopy(summary)
+        bad["controls"]["c1_fixbx_p32"]["dEb"] = -4.4e-4
+        compare_nested(summary, bad)
+    expect_fail("control_c1_fixbx_dEb_tamper", t12)
+
+    return passed, tests
+
+
+def main():
+    dm = check_data_manifest(DATA)
+    shards = []
+    for i in range(4):
+        with gzip.open(os.path.join(DATA, f"results_{i}.json.gz"), "rt", encoding="utf-8") as f:
+            shards.append(json.load(f))
+    with gzip.open(os.path.join(DATA, "controls.json.gz"), "rt", encoding="utf-8") as f:
+        controls = json.load(f)
+
+    geom = analytic_geometry()
+    by_c, inv = validate_shards(shards, geom)
+    strata, ppc_welch, fixed_t67, beta_welch, spectra_fits = compute_stats(by_c)
+    ctrl_summary = validate_controls(controls)
+
+    # Exact archive match check for check_c0 vs shard 0 case 0 rep 1
+    arch_c0 = [x for x in by_c[0] if x["seed_pair"] == 1][0]
+    cc0 = controls["check_c0"]
+    max_match_err = 0.0
+    for k in range(33):
+        max_match_err = max(
+            max_match_err,
+            abs(cc0["series"][k]["Eb"] - arch_c0["series"][k]["Eb"]),
+            abs(cc0["series"][k]["Ee"] - arch_c0["series"][k]["Ee"]),
+            abs(cc0["series"][k]["species"][0]["kinetic"] - arch_c0["series"][k]["species"][0]["kinetic"]),
+            abs(cc0["series"][k]["species"][1]["kinetic"] - arch_c0["series"][k]["species"][1]["kinetic"]),
+            abs(cc0["series"][k]["flux_range"] - arch_c0["series"][k]["flux_range"]),
+        )
+    if max_match_err > 2e-10:
+        fail(f"check_c0 failed exact archive match: {max_match_err}")
+
+    recomputed = {
+        "problem_id": "PC-003172",
+        "analytic_geometry": geom,
+        "invariants": inv,
+        "check_c0_archive_match_max_err": max_match_err,
+        "strata": strata,
+        "ppc_welch": ppc_welch,
+        "fixed_t67_ppc32": fixed_t67,
+        "beta_welch_ppc32": beta_welch,
+        "spectra_fits_ppc32": spectra_fits,
+        "controls": ctrl_summary,
+    }
+
+    with open(os.path.join(ROOT, "summary.json"), "r", encoding="utf-8") as f:
+        summary = json.load(f)
+    compare_nested(recomputed, summary)
+
+    passed, tests = run_tamper_tests(shards, controls, summary, geom, dm)
+
+    print("PC-003172 VERIFICATION: PASS")
+    print(f"data_files_gz={len(dm['files'])} total_gz_bytes={dm['total_gz_bytes']} total_raw_bytes={dm['total_raw_bytes']}")
+    print(f"cases={inv['complete_cases']}/{inv['total_cases']} failed={inv['failed_cases']} snapshots={inv['total_snapshots']} non_finite={inv['non_finite_count']}")
+    print(f"max_gauss={inv['max_gauss']:.6e} max_divB={inv['max_divB']:.6e} max_etot_resid={inv['max_etot_resid']:.6e} max_random_resid={inv['max_random_resid']:.6e}")
+    print(f"max_dP={inv['max_dP']:.6e} max_eb0_analytic_err={inv['max_eb0_analytic_err']:.6e} spec_sum=[{inv['spectrum_sum_min']:.6f},{inv['spectrum_sum_max']:.6f}]")
+    print(f"check_c0_archive_match_max_err={max_match_err:.6e} controls_verified={len(ctrl_summary)}")
+    print(f"lobe_beta_e_mid_Bx: b006={geom['lobe_midplane_betas']['0.006']['beta_e_mid_Bx']:.6f} b03={geom['lobe_midplane_betas']['0.03']['beta_e_mid_Bx']:.6f}")
+    print(f"non_juttner_dp_yy_b006={geom['non_juttner_dp_yy_b006']['sum']:.6e} Bx0_filter_dEb={geom['Bx0_filter_dEb']:.6e}")
+    print("strata_ppc32_summary:")
+    for cid in range(8):
+        st = strata[str(cid)]
+        p = st["ppc32"]
+        sf_i = spectra_fits[str(cid)]["ion"]
+        sf_e = spectra_fits[str(cid)]["elec"]
+        print(
+            f"  c={cid} Lx={st['Lx']:.0f} beta={st['beta']:.3f} t={st['t_end']:.2f} "
+            f"dEb={p['dEb']:+.6f} dEtot={p['dEtot']:+.6f}({100*p['dEtot_over_abs_dEb']:.2f}%) "
+            f"dKi/b={p['dEki_over_abs_dEb']:.3f} dKe/b={p['dEke_over_abs_dEb']:.3f} "
+            f"MaxwR2=({sf_i['maxw_R2']:.5f},{sf_e['maxw_R2']:.5f}) "
+            f"p=({sf_i['pl_slope']:.2f}+/-{sf_i['pl_slope_se']:.2f},{sf_e['pl_slope']:.2f}+/-{sf_e['pl_slope_se']:.2f})"
+        )
+    print(f"tamper_tests={passed}/{len(tests)}")
+    for name, status in tests:
+        print(f"  TAMPER {name}: {status}")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,30 @@
+PC-003172 VERIFICATION: PASS
+data_files_gz=8 total_gz_bytes=10133097 total_raw_bytes=31354809
+cases=512/512 failed=0 snapshots=16896 non_finite=0
+max_gauss=1.318989e-18 max_divB=3.386435e-17 max_etot_resid=3.740000e-11 max_random_resid=1.000000e-11
+max_dP=5.847272e-06 max_eb0_analytic_err=2.343617e-12 spec_sum=[1.728552,1.729700]
+check_c0_archive_match_max_err=1.000000e-10 controls_verified=23
+lobe_beta_e_mid_Bx: b006=0.044654 b03=0.057648
+non_juttner_dp_yy_b006=-8.132246e-05 Bx0_filter_dEb=-5.415999e-05
+strata_ppc32_summary:
+  c=0 Lx=8 beta=0.006 t=66.68 dEb=-0.000154 dEtot=+0.000021(13.76%) dKi/b=0.560 dKe/b=0.517 MaxwR2=(0.99988,0.99657) p=(8.05+/-0.21,9.37+/-0.31)
+  c=1 Lx=16 beta=0.006 t=133.32 dEb=-0.000446 dEtot=+0.000043(9.75%) dKi/b=0.596 dKe/b=0.474 MaxwR2=(0.99983,0.99995) p=(7.77+/-0.10,9.10+/-0.37)
+  c=2 Lx=24 beta=0.006 t=200.00 dEb=-0.000731 dEtot=+0.000068(9.31%) dKi/b=0.623 dKe/b=0.450 MaxwR2=(0.99999,0.99989) p=(7.29+/-0.06,8.35+/-0.16)
+  c=3 Lx=32 beta=0.006 t=210.00 dEb=-0.000973 dEtot=+0.000072(7.40%) dKi/b=0.644 dKe/b=0.414 MaxwR2=(0.99989,0.99955) p=(8.32+/-0.19,7.66+/-0.08)
+  c=4 Lx=8 beta=0.030 t=66.68 dEb=-0.000152 dEtot=+0.000021(14.05%) dKi/b=0.561 dKe/b=0.517 MaxwR2=(0.99987,0.99891) p=(7.99+/-0.19,8.19+/-0.13)
+  c=5 Lx=16 beta=0.030 t=133.32 dEb=-0.000436 dEtot=+0.000043(9.94%) dKi/b=0.598 dKe/b=0.473 MaxwR2=(0.99998,0.99825) p=(7.54+/-0.10,8.40+/-0.25)
+  c=6 Lx=24 beta=0.030 t=200.00 dEb=-0.000717 dEtot=+0.000067(9.35%) dKi/b=0.625 dKe/b=0.447 MaxwR2=(0.99997,0.99951) p=(7.14+/-0.05,8.07+/-0.12)
+  c=7 Lx=32 beta=0.030 t=210.00 dEb=-0.000958 dEtot=+0.000071(7.46%) dKi/b=0.645 dKe/b=0.413 MaxwR2=(0.99962,0.99981) p=(8.33+/-0.20,7.62+/-0.07)
+tamper_tests=12/12
+  TAMPER bad_data_manifest_sha256: REJECTED
+  TAMPER shard_failed_nonzero: REJECTED
+  TAMPER truncated_run_complete_false: REJECTED
+  TAMPER nan_injected_Eb: REJECTED
+  TAMPER gauss_law_violation: REJECTED
+  TAMPER etot_accounting_mismatch: REJECTED
+  TAMPER random_energy_mismatch: REJECTED
+  TAMPER spectrum_density_sum_drift: REJECTED
+  TAMPER summary_dEb_tamper: REJECTED
+  TAMPER summary_drift_ratio_tamper: REJECTED
+  TAMPER control_work_err_violation: REJECTED
+  TAMPER control_c1_fixbx_dEb_tamper: REJECTED

@@ -1,0 +1,57 @@
+{
+  "compression": "gzip -9 -n",
+  "files": {
+    "controls.json.gz": {
+      "gz_bytes": 542303,
+      "gz_sha256": "b487997cb24cbf81118435f696460a3b00428328f7564da60c6b32d92fea8213",
+      "raw_bytes": 1792371,
+      "raw_sha256": "25a0534fe9384c2ddefad76ab13e1187a097a74a8ea7cc864cc03578cbeba37c"
+    },
+    "problem.json.gz": {
+      "gz_bytes": 1461,
+      "gz_sha256": "3249422490fc3b340300778c094b641792732b72a5ee4041f4227be2e36a3fd6",
+      "raw_bytes": 3448,
+      "raw_sha256": "4393af393917d0517ac00571dcc25b7a00b3f1564a76c3a7f611c7881ba0b64a"
+    },
+    "results_0.json.gz": {
+      "gz_bytes": 2335739,
+      "gz_sha256": "265547029640194c6cef464b2677ac57ef3aba61e7f877ce116690ecba36dcb9",
+      "raw_bytes": 7279374,
+      "raw_sha256": "63365b11e38667d2b14ba8b6e30e65476d95c29626a240da667985c0ff04676d"
+    },
+    "results_1.json.gz": {
+      "gz_bytes": 2468578,
+      "gz_sha256": "a681086fa5b1b94ad5126d6c0759b07d1290a63c584c1970e8aa2765a7e10666",
+      "raw_bytes": 7517143,
+      "raw_sha256": "9503e9d47ab68d092cb6f2efbec11c6bc344e5b85d62a8429d52f183f2d6de4a"
+    },
+    "results_2.json.gz": {
+      "gz_bytes": 2317897,
+      "gz_sha256": "e3bcbabe5c39d46d39ce7d481220ab1b64e39a730fd9b63a8801f35f5b915d13",
+      "raw_bytes": 7239419,
+      "raw_sha256": "a2be9cae8e23392a5829179bb5fd12ebc185c74aae4b92ad4b46b48f16a19665"
+    },
+    "results_3.json.gz": {
+      "gz_bytes": 2454730,
+      "gz_sha256": "7987491fa0604c2d3ac07ed1010c13924a8427c85730fbfe48afc1c0ca035bf1",
+      "raw_bytes": 7485715,
+      "raw_sha256": "71d8c609bbd374cce98cc7c9f884866b6ffbedf00e43dfa1f1e2d4a98dc5e1dd"
+    },
+    "solve.cpp.gz": {
+      "gz_bytes": 4604,
+      "gz_sha256": "ef7a2512c6fe99dccee63bd32f7187d7dbd6409e2979b7ec973966a49618f2c0",
+      "raw_bytes": 10803,
+      "raw_sha256": "f43656dbda721baee2961cadf6a0d6cb3a0f2510bede960bf29fa8dc17764c24"
+    },
+    "solve_fixed.cpp.gz": {
+      "gz_bytes": 7785,
+      "gz_sha256": "09d87dab13c8a60199ffec24afe138e47eb7e2819f8906a8a38d7bd68a81fe93",
+      "raw_bytes": 26536,
+      "raw_sha256": "83cb225337ccfe12035aa0b8458989632458d1adcaf02eabd361c11c30c10ef4"
+    }
+  },
+  "problem_id": "PC-003172",
+  "schema": "pc-data-manifest-v1",
+  "total_gz_bytes": 10133097,
+  "total_raw_bytes": 31354809
+}

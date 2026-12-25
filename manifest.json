@@ -1,0 +1,66 @@
+{
+  "files": {
+    "README.md": {
+      "bytes": 4144,
+      "sha256": "8dbd1eba52d64984dab623b0cd13ce568fdd5edb3690512089793020c9ef4110"
+    },
+    "check_output.txt": {
+      "bytes": 2232,
+      "sha256": "ce622e4ba032e13e17f99235cc30455c5c8f170991e87408eb3efa500b1a884a"
+    },
+    "data/controls.json.gz": {
+      "bytes": 542303,
+      "sha256": "b487997cb24cbf81118435f696460a3b00428328f7564da60c6b32d92fea8213"
+    },
+    "data/problem.json.gz": {
+      "bytes": 1461,
+      "sha256": "3249422490fc3b340300778c094b641792732b72a5ee4041f4227be2e36a3fd6"
+    },
+    "data/results_0.json.gz": {
+      "bytes": 2335739,
+      "sha256": "265547029640194c6cef464b2677ac57ef3aba61e7f877ce116690ecba36dcb9"
+    },
+    "data/results_1.json.gz": {
+      "bytes": 2468578,
+      "sha256": "a681086fa5b1b94ad5126d6c0759b07d1290a63c584c1970e8aa2765a7e10666"
+    },
+    "data/results_2.json.gz": {
+      "bytes": 2317897,
+      "sha256": "e3bcbabe5c39d46d39ce7d481220ab1b64e39a730fd9b63a8801f35f5b915d13"
+    },
+    "data/results_3.json.gz": {
+      "bytes": 2454730,
+      "sha256": "7987491fa0604c2d3ac07ed1010c13924a8427c85730fbfe48afc1c0ca035bf1"
+    },
+    "data/solve.cpp.gz": {
+      "bytes": 4604,
+      "sha256": "ef7a2512c6fe99dccee63bd32f7187d7dbd6409e2979b7ec973966a49618f2c0"
+    },
+    "data/solve_fixed.cpp.gz": {
+      "bytes": 7785,
+      "sha256": "09d87dab13c8a60199ffec24afe138e47eb7e2819f8906a8a38d7bd68a81fe93"
+    },
+    "log.md": {
+      "bytes": 1871,
+      "sha256": "979d413470ef2b3c2b8b0ce65cbce09ca0b6b37b1d571df9c1ea4030e8d67524"
+    },
+    "proof.md": {
+      "bytes": 29591,
+      "sha256": "c78e0aa2df80c007d45b2e702e36dda3f4487d0544a7f1ac5dc5221e165f0e75"
+    },
+    "summary.json": {
+      "bytes": 62192,
+      "sha256": "d1149d72882aacc8dde1a734e5df607951a44ceaf198671b26b77f24c0432c0e"
+    },
+    "verify.py": {
+      "bytes": 32409,
+      "sha256": "89676945a2c3da7318cb667d31b85717f59b74375f6fa12495911f80ffcd3ce3"
+    },
+    "verify.sh": {
+      "bytes": 83,
+      "sha256": "57c2412af52103ea7ad6845bbc1d47012f76e9eb0743db43d94e420919deecc0"
+    }
+  },
+  "problem_id": "PC-003172",
+  "schema": "pc-repo-manifest-v1"
+}

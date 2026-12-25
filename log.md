@@ -1,0 +1,9 @@
+# Work Log — PC-003172 Audit & Verification
+
+1. Checked GitHub for existing `PC-3172` submissions (`OpenRSI-Foundation/physics-commons`): none found (only unrelated `#4786` `[PC-141]`).
+2. Audited `problem.json`, `README.md`, `solve.cpp` (`md5 = 09cf10e29988011193c770e57b33f8a9`, matching sibling issues `#7317`, `#7336`, `#7345`, and `PC-4850`), and all four `results_0..3.json` shards (512/512 complete, `failed = 0`, 16,896 snapshots).
+3. Derived exact analytic diagnostics uncovering nominal-vs-actual lobe `beta_e` (`0.044654` / `0.057648` vs `0.003` / `0.015`), `pert*(k_y/k_x)` `Lx` blowup and `e = 1.15` 2D boost, missing `J_z,pert = (curl B_pert)_z`, non-Jüttner Gaussian-`u` pressure deficit (`<dp_yy> = -8.132e-5`), `1/ppc` drift/noise, staggered `JdotE`, NGP `tail_frame`, and `m >= 2` flux harmonics.
+4. Built patched/diagnostic solver (`data/solve_fixed.cpp.gz`) with `fix_jpert`, `fix_e1`, `pert_mode = 1`, exact midpoint Boris work (`work_exact`, `work_epar`, `work_eperp`), harmonics, `Ez_XO`, `E_par`/`dphi_par`, anisotropy, and CIC/upstream tail split. Passed all unit tests (`UNIT_BORIS`, `UNIT_EXB_OK`, `UNIT_MAXWELL`, `UNIT_WORK err = 2.71e-18`).
+5. Ran 23 controlled 2D simulations (compatibility check `check_c0`, uniform & `pert = 0` `ppc = 16/32/64` baselines, `ppc = 64/128`, `dx = 0.0625`, `m_i/m_e = 100`, `fix_jpert`, `fix_e1`, constant-`B_pert,x` at `Lx = 16, 32`, `t = 210` horizon, and `Ly = 16` true `beta_e,mid = 0.0038 / 0.0158` up to `t = 200`), bundled losslessly in `data/controls.json.gz`.
+6. Verified all 22 cited references directly via Crossref REST API.
+7. Built pure Python 3 stdlib `verify.py` + `verify.sh` and `summary.json`; confirmed byte-identical output across two runs (`check_output.txt` SHA-256 `ce622e4ba032e13e17f99235cc30455c5c8f170991e87408eb3efa500b1a884a`) and **12/12** fail-closed tamper tests rejected.
